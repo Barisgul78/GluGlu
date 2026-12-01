@@ -101,7 +101,7 @@ class _TipsListScreenState extends State<TipsListScreen> {
         vertical: AppSizes.md,
       ),
       itemCount: _tips.length,
-      separatorBuilder: (_, __) => const SizedBox(height: AppSizes.md),
+      separatorBuilder: (_, __) => const SizedBox(height: AppSizes.space12),
       itemBuilder: (context, i) => _TipListCard(
         tip: _tips[i],
         formattedDate: du.formatDate(_tips[i].date),
@@ -163,73 +163,92 @@ class _TipListCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        decoration: BoxDecoration(
-          color: kSurfaceContainer,
-          borderRadius: BorderRadius.circular(AppSizes.radiusLg),
-        ),
-        child: Row(
-          children: [
-            ClipRRect(
-              borderRadius: const BorderRadius.horizontal(
-                left: Radius.circular(AppSizes.radiusLg),
-              ),
-              child: SizedBox(
-                width: 100,
-                height: 100,
-                child: TipImage(asset: tip.imageAsset),
-              ),
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(AppSizes.md),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    CategoryBadge(
-                      label: tip.category,
-                      filled: false,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSizes.sm,
-                        vertical: 3,
-                      ),
-                      fontSize: AppSizes.fontXs + 1,
-                    ),
-                    const SizedBox(height: AppSizes.xs),
-                    Text(
-                      tip.title,
-                      style: GoogleFonts.manrope(
-                        color: kOnSurface,
-                        fontSize: AppSizes.fontMd,
-                        fontWeight: FontWeight.w700,
-                        height: 1.3,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: AppSizes.xs),
-                    Text(
-                      formattedDate,
-                      style: GoogleFonts.manrope(
-                        color: kOnSurfaceVariant,
-                        fontSize: AppSizes.fontXs + 1,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
+    final radius = BorderRadius.circular(AppSizes.radiusLg);
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: [
+          BoxShadow(
+            color: kOnSurface.withValues(alpha: 0.05),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      // Ripple'ın görünmesi için Material, gölge Container'ın dışında kalır.
+      child: Material(
+        color: Colors.white,
+        borderRadius: radius,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: radius,
+          child: Padding(
+            padding: const EdgeInsets.all(AppSizes.space10),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(AppSizes.radiusMd),
+                  child: SizedBox(
+                    width: 72,
+                    height: 72,
+                    child: TipImage(asset: tip.imageAsset),
+                  ),
                 ),
-              ),
+                const SizedBox(width: AppSizes.space12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      CategoryBadge(
+                        label: tip.category,
+                        bgColor: kPrimaryFixed,
+                        fgColor: kPrimary,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSizes.sm,
+                          vertical: 3,
+                        ),
+                        fontSize: AppSizes.fontXs + 1,
+                      ),
+                      const SizedBox(height: AppSizes.space6),
+                      Text(
+                        tip.title,
+                        style: GoogleFonts.manrope(
+                          color: kOnSurface,
+                          fontSize: AppSizes.fontMd,
+                          fontWeight: FontWeight.w700,
+                          height: 1.3,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: AppSizes.space6),
+                      Row(
+                        children: [
+                          const Icon(Icons.calendar_today_outlined,
+                              color: kOutline, size: AppSizes.space12),
+                          const SizedBox(width: AppSizes.xs),
+                          Flexible(
+                            child: Text(
+                              formattedDate,
+                              style: GoogleFonts.manrope(
+                                color: kOnSurfaceVariant,
+                                fontSize: AppSizes.fontXs + 1,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right_rounded,
+                    color: kOutline, size: AppSizes.icon20),
+              ],
             ),
-            const Padding(
-              padding: EdgeInsets.only(right: AppSizes.sm),
-              child: Icon(Icons.chevron_right_rounded,
-                  color: kOnSurfaceVariant, size: AppSizes.iconMd),
-            ),
-          ],
+          ),
         ),
       ),
     );
