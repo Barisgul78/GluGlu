@@ -46,13 +46,6 @@ const _groups = [
       iconBg: kPastelBlue,
       icon: Icons.assignment_turned_in_outlined,
     ),
-    _GuideItem(
-      id: 'gluten-nerede-sakli',
-      name: 'Gluten Nerede Saklı?',
-      subtitle: 'Tahıllar ve gizli kaynaklar',
-      iconBg: kPastelYellow,
-      icon: Icons.grain_rounded,
-    ),
   ]),
   _GuideGroup('GÜNLÜK YAŞAM', [
     _GuideItem(
