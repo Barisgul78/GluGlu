@@ -3,119 +3,38 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../../core/theme/app_colors.dart';
 import '../../../../../core/constants/app_sizes.dart';
+import '../../data/models/rehber_topic.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Veri modelleri
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _GuideItem {
-  final String id; // Firestore'daki konu_id ile eşleşir
-  final String name;
-  final String subtitle;
-  final Color iconBg;
-  final IconData icon;
-
-  const _GuideItem({
-    required this.id,
-    required this.name,
-    required this.subtitle,
-    required this.iconBg,
-    required this.icon,
-  });
-}
-
 class _GuideGroup {
   final String title;
-  final List<_GuideItem> items;
+  final List<RehberTopic> items;
   const _GuideGroup(this.title, this.items);
 }
 
-const _groups = [
-  _GuideGroup('BAŞLANGIÇ', [
-    _GuideItem(
-      id: 'colyak-nedir',
-      name: 'Çölyak Nedir?',
-      subtitle: 'Belirtiler, tanı, kimlerde görülür',
-      iconBg: kPastelGreen,
-      icon: Icons.info_outline_rounded,
-    ),
-    _GuideItem(
-      id: 'yeni-tani',
-      name: 'Yeni Tanı Aldım',
-      subtitle: 'İlk hafta, doktor, ilk alışveriş',
-      iconBg: kPastelBlue,
-      icon: Icons.assignment_turned_in_outlined,
-    ),
-  ]),
-  _GuideGroup('GÜNLÜK YAŞAM', [
-    _GuideItem(
-      id: 'mutfak-capraz-bulasma',
-      name: 'Mutfak ve Çapraz Bulaşma',
-      subtitle: 'Ayrı ekipman, güvenli hazırlık',
-      iconBg: kPastelRed,
-      icon: Icons.kitchen_outlined,
-    ),
-    _GuideItem(
-      id: 'etiket-okuma',
-      name: 'Etiket Okuma',
-      subtitle: 'Glutensiz ibaresi, E kodları',
-      iconBg: kPastelGray,
-      icon: Icons.label_outlined,
-    ),
-    _GuideItem(
-      id: 'alisveris',
-      name: 'Alışveriş Rehberi',
-      subtitle: 'Market, marka, hazır ürünler',
-      iconBg: kPastelYellow,
-      icon: Icons.shopping_cart_outlined,
-    ),
-    _GuideItem(
-      id: 'disarida-yemek-seyahat',
-      name: 'Dışarıda Yemek ve Seyahat',
-      subtitle: 'Restoran, otel, yurt dışı',
-      iconBg: kPastelBlue,
-      icon: Icons.flight_takeoff_rounded,
-    ),
-    _GuideItem(
-      id: 'glutensiz-tarifler',
-      name: 'Glutensiz Tarifler',
-      subtitle: 'Pratik, evde yapılabilen',
-      iconBg: kPastelOrange,
-      icon: Icons.restaurant_menu_rounded,
-    ),
-  ]),
-  _GuideGroup('AİLE VE ÖZEL DURUMLAR', [
-    _GuideItem(
-      id: 'cocuklarda-colyak',
-      name: 'Çocuklarda Çölyak',
-      subtitle: 'Ebeveyn rehberi, okul, kreş',
-      iconBg: kPastelPink,
-      icon: Icons.child_care_rounded,
-    ),
-    _GuideItem(
-      id: 'hamilelik-emzirme',
-      name: 'Hamilelik ve Emzirme',
-      subtitle: 'Beslenme ve dikkat edilecekler',
-      iconBg: kPastelPink,
-      icon: Icons.pregnant_woman_rounded,
-    ),
-  ]),
-  _GuideGroup('SAĞLIK VE DESTEK', [
-    _GuideItem(
-      id: 'beslenme-eksiklikler',
-      name: 'Beslenme ve Eksiklikler',
-      subtitle: 'Demir, B12, kalsiyum, D vitamini',
-      iconBg: kPastelGreen,
-      icon: Icons.medication_outlined,
-    ),
-    _GuideItem(
-      id: 'haklar-destekler',
-      name: 'Haklar ve Destekler',
-      subtitle: 'Sağlık raporu, SGK, belediye',
-      iconBg: kPastelGreen,
-      icon: Icons.account_balance_rounded,
-    ),
-  ]),
+final _groups = [
+  _GuideGroup('BAŞLANGIÇ', rehberTopicsByIds(['colyak-nedir', 'yeni-tani'])),
+  _GuideGroup(
+    'GÜNLÜK YAŞAM',
+    rehberTopicsByIds([
+      'mutfak-capraz-bulasma',
+      'etiket-okuma',
+      'alisveris',
+      'disarida-yemek-seyahat',
+      'glutensiz-tarifler',
+    ]),
+  ),
+  _GuideGroup(
+    'AİLE VE ÖZEL DURUMLAR',
+    rehberTopicsByIds(['cocuklarda-colyak', 'hamilelik-emzirme']),
+  ),
+  _GuideGroup(
+    'SAĞLIK VE DESTEK',
+    rehberTopicsByIds(['beslenme-eksiklikler', 'haklar-destekler']),
+  ),
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -164,8 +83,10 @@ class _RehberScreenState extends State<RehberScreen> {
         backgroundColor: kBackground,
         elevation: 0,
         scrolledUnderElevation: 0,
-        automaticallyImplyLeading: false,
-        titleSpacing: AppSizes.screenPaddingH,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded, color: kOnSurface),
+          onPressed: () => context.pop(),
+        ),
         title: Text(
           'Rehber',
           style: GoogleFonts.manrope(
@@ -271,7 +192,7 @@ class _RehberScreenState extends State<RehberScreen> {
     );
   }
 
-  Widget _buildItem(_GuideItem item) {
+  Widget _buildItem(RehberTopic item) {
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSizes.xs + 2),
       child: Container(

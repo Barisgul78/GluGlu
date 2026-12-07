@@ -21,4 +21,14 @@ class RehberService {
       });
     return docs.map((d) => Tip.fromFirestore(d.id, d.data())).toList();
   }
+
+  // Tüm konuların kartları; filtre yok → indeks gerekmez. Sıra belirsiz,
+  // çağıran taraf kendi sıralamasını uygular.
+  static Future<List<Tip>> fetchAll() async {
+    final snap = await FirebaseFirestore.instance
+        .collection(kRehberBilgileriCollection)
+        .limit(100)
+        .get();
+    return snap.docs.map((d) => Tip.fromFirestore(d.id, d.data())).toList();
+  }
 }
