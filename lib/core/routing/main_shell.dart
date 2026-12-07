@@ -76,9 +76,9 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
             label: 'Ara',
           ),
           NavigationDestination(
-            icon: Icon(Icons.menu_book_outlined),
-            selectedIcon: Icon(Icons.menu_book),
-            label: 'Rehber',
+            icon: Icon(Icons.storefront_outlined),
+            selectedIcon: Icon(Icons.storefront),
+            label: 'Mekanlar',
           ),
           NavigationDestination(
             icon: Icon(Icons.favorite_outline),

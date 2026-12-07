@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -17,6 +18,15 @@ void main() async {
   // "[DEFAULT]" app'i zaten kuruyor; options ile init etmek onunla çakışıp
   // "duplicate-app" hatası fırlatıyor. Parametresiz çağrı native'i devralır.
   await Firebase.initializeApp();
+  // Debug'da debug provider (token Console'a kaydedilir), release'de gerçek attestation
+  await FirebaseAppCheck.instance.activate(
+    providerAndroid: kReleaseMode
+        ? const AndroidPlayIntegrityProvider()
+        : const AndroidDebugProvider(),
+    providerApple: kReleaseMode
+        ? const AppleAppAttestWithDeviceCheckFallbackProvider()
+        : const AppleDebugProvider(),
+  );
   final prefs = await SharedPreferences.getInstance();
   // Debug'da her seferinde onboarding göster; release'de sadece bir kez
   final onboardingDone =

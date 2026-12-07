@@ -1,64 +1,34 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:flutter_typeahead/flutter_typeahead.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:latlong2/latlong.dart';
 import '../../../../../core/theme/app_colors.dart';
 import '../../../../../core/constants/app_sizes.dart';
-import '../../../../../core/widgets/safe_network_image.dart';
-import '../../../../../core/services/location_service.dart';
 import '../../../../../core/utils/date_utils.dart' as du;
-import '../../../search/presentation/widgets/product_status_badge.dart';
-import '../../../tips/presentation/widgets/category_badge.dart';
+import '../../../tips/presentation/widgets/tip_image.dart';
 import '../../../auth/data/services/auth_service.dart';
-import '../../../tips/data/services/tips_service.dart';
-import '../../../search/data/models/product.dart';
-import '../../../search/data/services/search_service.dart';
-import '../../../venues/data/models/venue.dart';
-import '../../data/services/home_service.dart';
+import '../../../tips/data/models/rehber_topic.dart';
+import '../../../tips/data/models/tip.dart';
+import '../../../tips/data/services/rehber_service.dart';
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Veri modelleri
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _PopularTopic {
-  final String name;
-  final String articleCount;
-  final Color iconBg;
-  final IconData icon;
-  const _PopularTopic(this.name, this.articleCount, this.iconBg, this.icon);
-}
-
-const _venueIconColors = [
-  kPastelGreen,
-  kPastelBlue,
-  kPastelOrange,
-  kPastelPink
+// Popüler Konular'da gösterilen Rehber konuları (içeriği dolu olanlar)
+const _popularTopicIds = [
+  'colyak-nedir',
+  'yeni-tani',
+  'mutfak-capraz-bulasma',
+  'etiket-okuma',
 ];
 
-// ─────────────────────────────────────────────────────────────────────────────
-
-const _popularTopics = [
-  _PopularTopic(
-      'Çölyak Hastalığı', '12 makale', kPastelGreen, Icons.eco_rounded),
-  _PopularTopic('Glutensiz Tarifler', '6 makale', kPastelBlue,
-      Icons.restaurant_menu_rounded),
-  _PopularTopic('Belediye Destekleri', '9 makale', kPastelOrange,
-      Icons.account_balance_rounded),
-  _PopularTopic(
-      'Güncel Haberler', '11 makale', kPastelPink, Icons.newspaper_rounded),
-];
+// Günün İpucu'nda gösterilecek en fazla soru sayısı
+const _dailyTipCount = 4;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Ana Ekran
 // ─────────────────────────────────────────────────────────────────────────────
 
 class HomeScreen extends StatefulWidget {
-  final Function(int) onTabChange;
-
-  const HomeScreen({super.key, required this.onTabChange});
+  const HomeScreen({super.key});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -66,59 +36,55 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final _tipPageCtrl = PageController();
-  final _homeSearchCtrl = TextEditingController();
-  final _searchFocusNode = FocusNode();
   int _currentTipPage = 0;
-  Position? _userPosition;
-  bool _loadingLocation = true;
-  List<Venue> _venues = [];
-  bool _loadingVenues = true;
+  List<Tip> _allTips = [];
+  List<Tip> _dailyTips = [];
+  bool _loadingTips = true;
+  bool _tipsError = false;
 
-  final _tips = TipsService.getAll();
+  final _topics = rehberTopicsByIds(_popularTopicIds);
 
   @override
   void initState() {
     super.initState();
-    _loadUserLocation();
-    _loadVenues();
-  }
-
-  Future<void> _loadUserLocation() async {
-    debugPrint('Konum yükleme başladı');
-    Position? pos;
-    try {
-      pos = await LocationService.getCurrentPosition();
-    } catch (e) {
-      debugPrint('Konum yüklenemedi: $e');
-    }
-    if (!mounted) return;
-    setState(() {
-      _userPosition = pos;
-      _loadingLocation = false;
-    });
-  }
-
-  Future<void> _loadVenues() async {
-    try {
-      final venues = await HomeService.fetchNearbyVenues();
-      if (!mounted) return;
-      setState(() {
-        _venues = venues;
-        _loadingVenues = false;
-      });
-    } catch (e) {
-      debugPrint('Mekanlar yüklenemedi: $e');
-      if (!mounted) return;
-      setState(() => _loadingVenues = false);
-    }
+    _loadDailyTips();
   }
 
   @override
   void dispose() {
     _tipPageCtrl.dispose();
-    _homeSearchCtrl.dispose();
-    _searchFocusNode.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadDailyTips() async {
+    setState(() {
+      _loadingTips = true;
+      _tipsError = false;
+      _currentTipPage = 0;
+    });
+    try {
+      final all = (await RehberService.fetchAll())
+          .where((t) => t.title.isNotEmpty)
+          .toList()
+        ..sort((a, b) => a.id.compareTo(b.id));
+      final picked = List<Tip>.of(all);
+      // Tarihten tohumlanır: gün içinde aynı kartlar, gün değişince değişir
+      final now = DateTime.now();
+      picked.shuffle(Random(now.year * 10000 + now.month * 100 + now.day));
+      if (!mounted) return;
+      setState(() {
+        _allTips = all;
+        _dailyTips = picked.take(_dailyTipCount).toList();
+        _loadingTips = false;
+      });
+    } catch (e) {
+      debugPrint('Günün ipuçları yüklenemedi: $e');
+      if (!mounted) return;
+      setState(() {
+        _tipsError = true;
+        _loadingTips = false;
+      });
+    }
   }
 
   String _greeting() {
@@ -133,10 +99,6 @@ class _HomeScreenState extends State<HomeScreen> {
     final name = AuthService.currentUser?.displayName ?? '';
     return name.isEmpty ? 'Kullanıcı' : name.split(' ').first;
   }
-
-  LatLng get _mapCenter => _userPosition != null
-      ? LatLng(_userPosition!.latitude, _userPosition!.longitude)
-      : const LatLng(40.99, 29.03); // Kadıköy — placeholder
 
   @override
   Widget build(BuildContext context) {
@@ -154,31 +116,22 @@ class _HomeScreenState extends State<HomeScreen> {
                 children: [
                   const SizedBox(height: AppSizes.lg),
                   _buildGreeting(),
-                  const SizedBox(height: AppSizes.md),
-                  _buildTypeAheadSearch(),
-                  const SizedBox(height: AppSizes.xl),
+                  const SizedBox(height: AppSizes.lg),
                   _buildSectionHeader(
                     'Günün İpucu',
-                    onTap: () => context.push('/tips'),
+                    onTap: () => context.push('/rehber'),
                   ),
                   const SizedBox(height: AppSizes.sm + 4),
-                  _buildTipsPageView(),
+                  _buildDailyTips(),
+                  const SizedBox(height: AppSizes.xl),
+                  _buildGluGuAiCard(),
                   const SizedBox(height: AppSizes.xl),
                   _buildSectionHeader(
                     'Popüler Konular',
-                    onTap: () => widget.onTabChange(2),
+                    onTap: () => context.push('/rehber'),
                   ),
                   const SizedBox(height: AppSizes.sm + 4),
                   _buildPopulerKonular(),
-                  const SizedBox(height: AppSizes.xl),
-                  _buildSectionHeader(
-                    'Yakınındaki Mekanlar',
-                    onTap: () => context.push('/venues'),
-                  ),
-                  const SizedBox(height: AppSizes.sm + 4),
-                  _buildYakindakiMekanlar(),
-                  const SizedBox(height: AppSizes.xl),
-                  _buildHaftaninMarkasi(),
                   const SizedBox(height: AppSizes.xxl + AppSizes.lg),
                 ],
               ),
@@ -242,191 +195,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // ── TypeAhead Arama ───────────────────────────────────────────────────────
-  Widget _buildTypeAheadSearch() {
-    return TypeAheadField<Product>(
-      controller: _homeSearchCtrl,
-      focusNode: _searchFocusNode,
-      hideOnEmpty: true,
-      suggestionsCallback: (query) async {
-        try {
-          return await SearchService.searchByName(query);
-        } catch (e) {
-          debugPrint('Arama önerisi yüklenemedi: $e');
-          return <Product>[];
-        }
-      },
-      itemBuilder: (context, product) => _searchResultCard(product),
-      onSelected: (product) {
-        _homeSearchCtrl.clear();
-        context.push('/urun', extra: product);
-      },
-      builder: (context, controller, focusNode) => Container(
-        height: 50,
-        decoration: BoxDecoration(
-          color: kSurfaceContainerHigh,
-          borderRadius: BorderRadius.circular(AppSizes.radiusFull),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: AppSizes.md),
-        child: Row(
-          children: [
-            const Icon(Icons.search_rounded,
-                color: kOnSurfaceVariant, size: AppSizes.icon20),
-            const SizedBox(width: AppSizes.sm),
-            Expanded(
-              child: TextField(
-                controller: controller,
-                focusNode: focusNode,
-                style: GoogleFonts.manrope(
-                  color: kOnSurface,
-                  fontSize: AppSizes.fontMd,
-                  fontWeight: FontWeight.w600,
-                ),
-                decoration: InputDecoration(
-                  border: InputBorder.none,
-                  hintText: 'Glutensiz ürün veya mekan ara...',
-                  hintStyle: GoogleFonts.manrope(
-                    color: kOnSurfaceVariant,
-                    fontSize: AppSizes.fontMd,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  isDense: true,
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-            ),
-            ValueListenableBuilder<TextEditingValue>(
-              valueListenable: controller,
-              builder: (ctx, value, _) {
-                if (value.text.isEmpty) return const SizedBox.shrink();
-                return GestureDetector(
-                  onTap: () {
-                    controller.clear();
-                    focusNode.unfocus();
-                  },
-                  child: const Icon(Icons.close_rounded,
-                      color: kOnSurfaceVariant, size: AppSizes.icon20),
-                );
-              },
-            ),
-          ],
-        ),
-      ),
-      decorationBuilder: (context, child) => Material(
-        elevation: 0,
-        borderRadius: BorderRadius.circular(AppSizes.radiusLg),
-        color: Colors.white,
-        shadowColor: kOnSurface.withValues(alpha: 0.08),
-        child: Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(AppSizes.radiusLg),
-            boxShadow: [
-              BoxShadow(
-                color: kOnSurface.withValues(alpha: 0.08),
-                blurRadius: 16,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(AppSizes.radiusLg),
-            child: child,
-          ),
-        ),
-      ),
-      offset: const Offset(0, AppSizes.xs),
-      constraints: const BoxConstraints(maxHeight: 400),
-      loadingBuilder: (context) => const Padding(
-        padding: EdgeInsets.all(AppSizes.md),
-        child: Center(child: CircularProgressIndicator(color: kPrimary)),
-      ),
-    );
-  }
-
-  Widget _searchResultCard(Product product) {
-    return GestureDetector(
-      onTap: () => context.push('/urun', extra: product),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: AppSizes.sm + 2),
-        padding: const EdgeInsets.all(AppSizes.sm + AppSizes.xs),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(AppSizes.radiusLg),
-          boxShadow: [
-            BoxShadow(
-              color: kOnSurface.withValues(alpha: 0.04),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Row(
-          children: [
-            Stack(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(AppSizes.radiusSm + 4),
-                  child: SafeNetworkImage(
-                    imageUrl: product.imageUrl,
-                    width: 60,
-                    height: 60,
-                    fallbackIcon: Icons.fastfood_rounded,
-                    fallbackIconSize: 24,
-                  ),
-                ),
-                Positioned(
-                  top: 4,
-                  left: 4,
-                  child: ProductStatusBadge(status: product.status),
-                ),
-              ],
-            ),
-            const SizedBox(width: AppSizes.sm + 4),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    product.brand.toUpperCase(),
-                    style: GoogleFonts.manrope(
-                      color: kOnSurfaceVariant,
-                      fontSize: AppSizes.fontXs,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.8,
-                    ),
-                  ),
-                  const SizedBox(height: AppSizes.space2),
-                  Text(
-                    product.name,
-                    style: GoogleFonts.manrope(
-                      color: kOnSurface,
-                      fontSize: AppSizes.fontMd,
-                      fontWeight: FontWeight.w700,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: AppSizes.space2),
-                  Text(
-                    product.category,
-                    style: GoogleFonts.manrope(
-                      color: kOnSurfaceVariant,
-                      fontSize: AppSizes.fontXs + 1,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Icon(Icons.chevron_right_rounded,
-                color: kOutlineVariant, size: AppSizes.iconMd),
-          ],
-        ),
-      ),
-    );
-  }
-
   // ── Bölüm Başlığı ─────────────────────────────────────────────────────────
   Widget _buildSectionHeader(String title, {VoidCallback? onTap}) {
     return Row(
@@ -457,19 +225,226 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // ── Günün İpucu PageView ──────────────────────────────────────────────────
-  Widget _buildTipsPageView() {
+  // ── GluGu AI kartı: dokunulan her yer tam ekran sohbeti açar ─
+  void _openAi([String? prompt]) => context.push('/gluglu-ai', extra: prompt);
+
+  Widget _buildGluGuAiCard() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppSizes.md),
+      decoration: BoxDecoration(
+        color: kMapBackground,
+        borderRadius: BorderRadius.circular(AppSizes.radiusLg),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(AppSizes.radiusMd),
+                ),
+                child: const Icon(Icons.auto_awesome_outlined,
+                    color: kPrimary, size: AppSizes.icon22),
+              ),
+              const SizedBox(width: AppSizes.space12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'GluGu AI',
+                      style: GoogleFonts.manrope(
+                        color: kOnSurface,
+                        fontSize: AppSizes.fontLg,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      'Glutensiz yaşam asistanın',
+                      style: GoogleFonts.manrope(
+                        color: kOnSurfaceVariant,
+                        fontSize: AppSizes.fontSm,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSizes.space12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(
+                horizontal: AppSizes.md, vertical: AppSizes.space12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(AppSizes.radiusLg),
+            ),
+            child: Text(
+              'Merhaba ${_firstName()}!\nBugün sana nasıl yardımcı olayım?',
+              style: GoogleFonts.manrope(
+                color: kOnSurface,
+                fontSize: AppSizes.fontMd,
+                fontWeight: FontWeight.w600,
+                height: 1.4,
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSizes.space12),
+          Row(
+            children: [
+              Expanded(
+                  child: _aiChip(
+                      'Etiket okuma', 'Etiket okuma nasıl yapılır?')),
+              const SizedBox(width: AppSizes.space10),
+              Expanded(
+                  child: _aiChip('Dışarıda yemek',
+                      'Dışarıda yemek yerken nelere dikkat etmeliyim?')),
+            ],
+          ),
+          const SizedBox(height: AppSizes.space12),
+          // Gerçek TextField değil: dokununca sohbet ekranı açılır, yazma orada
+          InkWell(
+            onTap: _openAi,
+            borderRadius: BorderRadius.circular(AppSizes.radiusFull),
+            child: Container(
+              height: 52,
+              padding: const EdgeInsets.only(
+                  left: AppSizes.md, right: AppSizes.space6),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(AppSizes.radiusFull),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Mesajını yaz...',
+                      style: GoogleFonts.manrope(
+                        color: kOnSurfaceVariant,
+                        fontSize: AppSizes.fontMd,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: const BoxDecoration(
+                      color: kPrimary,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.arrow_upward_rounded,
+                        color: kOnPrimary, size: AppSizes.icon20),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSizes.space10),
+          Text(
+            'AI yanıtları glutensizlik garantisi vermez.',
+            style: GoogleFonts.manrope(
+              color: kOnSurfaceVariant,
+              fontSize: AppSizes.fontXs + 1,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _aiChip(String label, String prompt) {
+    return Material(
+      color: kPrimaryFixed.withValues(alpha: 0.6),
+      borderRadius: BorderRadius.circular(AppSizes.radiusFull),
+      child: InkWell(
+        onTap: () => _openAi(prompt),
+        borderRadius: BorderRadius.circular(AppSizes.radiusFull),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSizes.space10),
+          child: Center(
+            child: Text(
+              label,
+              style: GoogleFonts.manrope(
+                color: kOnSurface,
+                fontSize: AppSizes.font13,
+                fontWeight: FontWeight.w600,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ── Günün İpucu (Rehber soruları, tam genişlik kart + noktalar) ───────────
+  Widget _buildDailyTips() {
+    if (_loadingTips) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: AppSizes.lg),
+        child: Center(child: CircularProgressIndicator(color: kPrimary)),
+      );
+    }
+    if (_tipsError) {
+      return Row(
+        children: [
+          Expanded(
+            child: Text(
+              'İpuçları yüklenemedi.',
+              style: GoogleFonts.manrope(
+                color: kOnSurfaceVariant,
+                fontSize: AppSizes.fontMd,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: _loadDailyTips,
+            child: Text(
+              'Tekrar dene',
+              style: GoogleFonts.manrope(
+                color: kPrimary,
+                fontSize: AppSizes.fontMd,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    if (_dailyTips.isEmpty) {
+      return Text(
+        'Henüz ipucu eklenmedi.',
+        style: GoogleFonts.manrope(
+          color: kOnSurfaceVariant,
+          fontSize: AppSizes.fontMd,
+          fontWeight: FontWeight.w600,
+        ),
+      );
+    }
     return Column(
       children: [
+        // Gölgenin kırpılmaması için sayfa dikey boşluk taşır
         SizedBox(
-          height: 340,
+          height: 118,
           child: PageView.builder(
             controller: _tipPageCtrl,
-            itemCount: _tips.length,
+            itemCount: _dailyTips.length,
             onPageChanged: (i) => setState(() => _currentTipPage = i),
             itemBuilder: (_, i) => Padding(
-              padding: const EdgeInsets.only(right: AppSizes.sm),
-              child: _tipCard(_tips[i]),
+              padding: const EdgeInsets.only(
+                  right: AppSizes.sm, top: AppSizes.xs, bottom: AppSizes.xs),
+              child: _tipCard(_dailyTips[i]),
             ),
           ),
         ),
@@ -477,7 +452,7 @@ class _HomeScreenState extends State<HomeScreen> {
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: List.generate(
-            _tips.length,
+            _dailyTips.length,
             (i) => AnimatedContainer(
               duration: const Duration(milliseconds: 250),
               margin: const EdgeInsets.symmetric(horizontal: AppSizes.xs - 1),
@@ -494,98 +469,88 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _tipCard(tip) {
-    return GestureDetector(
-      onTap: () => context.push('/tips/detay', extra: tip),
-      child: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(AppSizes.radiusLg),
-          boxShadow: [
-            BoxShadow(
-              color: kOnSurface.withValues(alpha: 0.06),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Görsel + badge overlay
-            Stack(
+  // Dart toUpperCase Türkçe i/ı'yı bilmez; önce elle çevrilir
+  String _trUpper(String s) =>
+      s.replaceAll('i', 'İ').replaceAll('ı', 'I').toUpperCase();
+
+  Widget _tipCard(Tip tip) {
+    final radius = BorderRadius.circular(AppSizes.radiusLg);
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: [
+          BoxShadow(
+            color: kOnSurface.withValues(alpha: 0.06),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      // Ripple'ın görünmesi için Material, gölge Container'ın dışında kalır.
+      child: Material(
+        color: Colors.white,
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: () => context.push('/tips/detay', extra: tip),
+          child: Padding(
+            padding: const EdgeInsets.all(AppSizes.space10),
+            child: Row(
               children: [
                 ClipRRect(
-                  borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(AppSizes.radiusLg)),
+                  borderRadius: BorderRadius.circular(AppSizes.radiusMd),
                   child: SizedBox(
-                    height: 180,
-                    width: double.infinity,
-                    child: Image.asset(
-                      tip.imageAsset,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Container(
-                        color: kPrimary,
-                        child: const Icon(Icons.eco_rounded,
-                            color: Colors.white, size: 48),
+                    width: 72,
+                    height: 72,
+                    child: TipImage(asset: tip.imageAsset),
+                  ),
+                ),
+                const SizedBox(width: AppSizes.space12),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _trUpper(tip.category),
+                        style: GoogleFonts.manrope(
+                          color: kOnSurfaceVariant,
+                          fontSize: AppSizes.fontXs,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.6,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                    ),
+                      const SizedBox(height: AppSizes.space2),
+                      Text(
+                        tip.title,
+                        style: GoogleFonts.manrope(
+                          color: kOnSurface,
+                          fontSize: AppSizes.fontLg,
+                          fontWeight: FontWeight.w700,
+                          height: 1.25,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: AppSizes.space2),
+                      Text(
+                        du.formatDate(tip.date),
+                        style: GoogleFonts.manrope(
+                          color: kOnSurfaceVariant,
+                          fontSize: AppSizes.fontXs + 1,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                Positioned(
-                  bottom: AppSizes.sm,
-                  left: AppSizes.sm,
-                  child: CategoryBadge(
-                    label: tip.category,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: AppSizes.sm + 2, vertical: 3),
-                    fontSize: AppSizes.fontXs + 1,
-                  ),
-                ),
+                const Icon(Icons.chevron_right_rounded,
+                    color: kOutline, size: AppSizes.icon20),
               ],
             ),
-            // İçerik
-            Padding(
-              padding: const EdgeInsets.all(AppSizes.md),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    tip.title,
-                    style: GoogleFonts.manrope(
-                      color: kOnSurface,
-                      fontSize: AppSizes.fontLg,
-                      fontWeight: FontWeight.w700,
-                      height: 1.3,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: AppSizes.xs),
-                  Text(
-                    tip.summary,
-                    style: GoogleFonts.manrope(
-                      color: kOnSurfaceVariant,
-                      fontSize: AppSizes.fontSm + 1,
-                      fontWeight: FontWeight.w600,
-                      height: 1.5,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: AppSizes.xs),
-                  Text(
-                    du.formatDate(tip.date),
-                    style: GoogleFonts.manrope(
-                      color: kOnSurfaceVariant,
-                      fontSize: AppSizes.fontXs + 1,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -593,23 +558,31 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // ── Popüler Konular 2x2 ───────────────────────────────────────────────────
   Widget _buildPopulerKonular() {
-    return GridView.count(
-      crossAxisCount: 2,
+    return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      crossAxisSpacing: AppSizes.sm + 4,
-      mainAxisSpacing: AppSizes.sm + 4,
-      childAspectRatio: 1.4,
-      children: _popularTopics.map((t) => _topicCard(t)).toList(),
+      padding: EdgeInsets.zero,
+      itemCount: _topics.length,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        crossAxisSpacing: AppSizes.space12,
+        mainAxisSpacing: AppSizes.space12,
+        // Sabit yükseklik: dar ekranda da taşma olmaz
+        mainAxisExtent: 80,
+      ),
+      itemBuilder: (_, i) => _topicCard(_topics[i]),
     );
   }
 
-  Widget _topicCard(_PopularTopic topic) {
+  Widget _topicCard(RehberTopic topic) {
+    // Sayı, Günün İpucu için çekilen Rehber kartlarından türetilir
+    final count = _loadingTips || _tipsError
+        ? 0
+        : _allTips.where((t) => t.topicId == topic.id).length;
+    final radius = BorderRadius.circular(AppSizes.radiusLg);
     return Container(
-      padding: const EdgeInsets.all(AppSizes.md),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(AppSizes.radiusLg),
+        borderRadius: radius,
         boxShadow: [
           BoxShadow(
             color: kOnSurface.withValues(alpha: 0.05),
@@ -618,223 +591,64 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: topic.iconBg,
-              borderRadius: BorderRadius.circular(AppSizes.radiusSm + 2),
-            ),
-            child: Icon(topic.icon,
-                color: kOnSurfaceVariant, size: AppSizes.iconSm + 4),
-          ),
-          const Spacer(),
-          Text(
-            topic.name,
-            style: GoogleFonts.manrope(
-              color: kOnSurface,
-              fontSize: AppSizes.fontMd,
-              fontWeight: FontWeight.w700,
-              height: 1.2,
-            ),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          const SizedBox(height: AppSizes.xs - 1),
-          Text(
-            topic.articleCount,
-            style: GoogleFonts.manrope(
-              color: kOnSurfaceVariant,
-              fontSize: AppSizes.fontXs + 1,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── Yakınındaki Mekanlar ──────────────────────────────────────────────────
-  Widget _buildYakindakiMekanlar() {
-    return Container(
-      decoration: BoxDecoration(
+      child: Material(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(AppSizes.radiusLg),
-        boxShadow: [
-          BoxShadow(
-            color: kOnSurface.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => context.push('/venues/map', extra: {
-              'center': _mapCenter,
-              'hasUserLocation': _userPosition != null,
-            }),
-            child: ClipRRect(
-              borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(AppSizes.radiusLg)),
-              child: _buildMockMap(),
-            ),
-          ),
-          // Mekan listesi
-          Padding(
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: () => context.push('/tips',
+              extra: {'topicId': topic.id, 'title': topic.name}),
+          child: Padding(
             padding: const EdgeInsets.symmetric(
-                horizontal: AppSizes.md, vertical: AppSizes.sm),
-            child: _buildVenueList(),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildVenueList() {
-    if (_loadingVenues) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: AppSizes.md),
-        child: Center(
-          child: SizedBox(
-            width: 20,
-            height: 20,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
-      );
-    }
-    if (_venues.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSizes.md),
-        child: Text(
-          'Henüz mekan eklenmedi',
-          style: GoogleFonts.manrope(
-            color: kOnSurfaceVariant,
-            fontSize: AppSizes.fontSm + 1,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      );
-    }
-    return Column(
-      children: [
-        for (var i = 0; i < _venues.length; i++) _venueRow(_venues[i], i),
-      ],
-    );
-  }
-
-  Widget _buildMockMap() {
-    final center = _mapCenter;
-
-    return SizedBox(
-      height: 140,
-      child: Stack(
-        children: [
-          IgnorePointer(
-            child: FlutterMap(
-              key: ValueKey(center),
-              options: MapOptions(
-                initialCenter: center,
-                initialZoom: _userPosition != null ? 15 : 14,
-              ),
+                horizontal: AppSizes.space10, vertical: AppSizes.space10),
+            child: Row(
               children: [
-                TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'com.gluglu.app',
-                ),
-                if (_userPosition != null)
-                  MarkerLayer(markers: [
-                    Marker(
-                      point: center,
-                      width: 36,
-                      height: 36,
-                      child: const Icon(Icons.my_location,
-                          color: kPrimary, size: 28),
-                    ),
-                  ]),
-              ],
-            ),
-          ),
-          if (_loadingLocation)
-            const Positioned.fill(
-              child: Center(
-                child: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _venueRow(Venue venue, int index) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSizes.xs + 2),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: _venueIconColors[index % _venueIconColors.length],
-              borderRadius: BorderRadius.circular(AppSizes.radiusSm + 2),
-            ),
-            child: const Icon(Icons.restaurant_rounded,
-                color: kOnSurfaceVariant, size: AppSizes.icon20),
-          ),
-          const SizedBox(width: AppSizes.sm + 4),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  venue.title,
-                  style: GoogleFonts.manrope(
-                    color: kOnSurface,
-                    fontSize: AppSizes.fontMd,
-                    fontWeight: FontWeight.w700,
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: topic.iconBg,
+                    borderRadius: BorderRadius.circular(AppSizes.radiusSm + 2),
                   ),
+                  child: Icon(topic.icon,
+                      color: kOnSurfaceVariant, size: AppSizes.icon20),
                 ),
-                Text(
-                  '${venue.location} · ${venue.distance}',
-                  style: GoogleFonts.manrope(
-                    color: kOnSurfaceVariant,
-                    fontSize: AppSizes.fontXs + 1,
-                    fontWeight: FontWeight.w600,
+                const SizedBox(width: AppSizes.sm),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        topic.name,
+                        style: GoogleFonts.manrope(
+                          color: kOnSurface,
+                          fontSize: AppSizes.font13,
+                          fontWeight: FontWeight.w700,
+                          height: 1.2,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (count > 0) ...[
+                        const SizedBox(height: AppSizes.space2),
+                        Text(
+                          '$count soru',
+                          style: GoogleFonts.manrope(
+                            color: kOnSurfaceVariant,
+                            fontSize: AppSizes.fontXs + 1,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               ],
             ),
           ),
-          Text(
-            venue.rating,
-            style: GoogleFonts.manrope(
-              color: kOnSurface,
-              fontSize: AppSizes.fontMd,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
+        ),
       ),
-    );
-  }
-
-  // ── Haftanın Markası ──────────────────────────────────────────────────────
-  Widget _buildHaftaninMarkasi() {
-    return const Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(height: AppSizes.sm + 4),
-      ],
     );
   }
 }

@@ -91,7 +91,7 @@ Not: `withOpacity` değil `withValues(alpha: ...)` — lint bunu ister.
 ### 3c. İkon kutusu (kart içi 40x40 pastel kare)
 
 `Container(width: 40, height: 40, decoration: BoxDecoration(color: kPastelGreen/Blue/Orange/Pink..., borderRadius: BorderRadius.circular(AppSizes.radiusSm + 2)), child: Icon(..., color: kOnSurfaceVariant, size: 20))`.
-Listelerde renk rotasyonu: `renkler[index % renkler.length]` (bkz. `home_screen.dart` `_venueIconColors`).
+Listelerde renk rotasyonu: `renkler[index % renkler.length]`.
 
 ## 4. Badge'ler
 

@@ -18,8 +18,10 @@ Bu bölüm dokümantasyonun değil **kodun** söylediğini yazar. Şüphede kald
 |---|---|
 | Ürün verisi | `collectionGroup('marka_urunleri')` üzerinden okunur (`search_service.dart`, `favorites_service.dart`). Kök `urunler` koleksiyonu şemada/rules'ta var ama **kod onu sorgulamaz.** |
 | Ürün arama | Server-side prefix sorgusu **bilinçli olarak yok** — veri karışık büyük/küçük harfli, toplam ~33 ürün; tümü çekilip Dart tarafında filtrelenir. Bunu "optimize etme". |
-| Makaleler (Tips) | Firestore'da **değil** — `TipsService._tips` hardcoded liste (`tips_service.dart`). Favori makaleler sadece ID listesi olarak Firestore'a yazılır, içerik lokalden filtrelenir. |
+| Günün Bilgisi (Tips) | Firestore'da **değil** — `TipsService._tips` hardcoded liste (`tips_service.dart`). Favori makaleler sadece ID listesi olarak Firestore'a yazılır, içerik lokalden filtrelenir. |
+| Rehber bilgi kartları | **Firestore'da** — `rehber_bilgileri` koleksiyonu (`RehberService.fetchByTopic`). Rehber'deki 12 konunun kartları buradan gelir; metin `docs/seed/yukleyici/yukle_rehber.js` ile yüklenir/güncellenir. Rehber kayıtları Günün Bilgisi'nde çıkmaz, kaydet (yer imi) düğmesi yok. Yazar/beğeni/yorum yok. |
 | Mekan favorileri | Şemada `mekan_idleri` alanı var ama UI **placeholder** — Favoriler > Mekanlar sekmesi her zaman boş durum gösterir. Implement edilmedi, bug değil. |
+| Mekanlar sekmesi | Alt çubuktaki 3. sekme **bilerek boş** ("Mekanlar çok yakında."). Eski mekan listesi/harita ve harita/konum paketleri kaldırıldı; yeni sayfa ayrıca tasarlanacak. Rehber artık sekme değil, anasayfadan `/rehber` ile açılır. |
 | Riverpod | Sadece `themeModeProvider` + `localeProvider`. Ekranlar `setState` ile çalışır. **Ekranları Riverpod'a taşıma** — istenirse ayrı, onaylı iş. |
 | Koyu tema | `darkTheme: AppTheme.light` — bilinçli. Koyu palet tanımlanana kadar böyle kalacak. |
 | Test | `test/` klasörü yok. `flutter test` çalıştırılamaz. "Testler geçiyor" cümlesi bu repoda kurulamaz. |
@@ -46,10 +48,9 @@ lib/
                     safe_network_image.dart, bubble_background.dart
     utils/          validators.dart, string_utils.dart (initials), date_utils.dart (formatDate),
                     snackbars.dart (showErrorSnackBar/showInfoSnackBar),
-                    firebase_error_mapper.dart, paginated.dart (Paginated<T>)
+                    firebase_error_mapper.dart
     constants/      app_sizes.dart (AppSizes), app_constants.dart (koleksiyon adları, limitler)
     providers/      theme_provider.dart, locale_provider.dart
-    services/       location_service.dart
   features/
     <feature>/
       data/models/          (immutable model + fromFirestore factory)
@@ -76,7 +77,7 @@ class XService {
 - Servis `BuildContext`, widget veya Flutter UI importu **bilmez**.
 - Firestore/Auth çağrısı ekran dosyasına yazılmaz — mevcut ekranlardaki tek istisna `favorites_screen.dart`'ın `StreamBuilder(stream: FavoritesService.favoritesStream(...))` kullanımı; stream servisten gelir, sorgu yine servistedir.
 - Koleksiyon adları `app_constants.dart`'taki `k...Collection` sabitlerinden gelir; string literal koleksiyon adı yazma.
-- Hata stratejisi: servis hatayı **yutmaz** — ya `rethrow` eder ya anlamlı exception fırlatır (`throw Exception('kullanici-adi-alinmis')` gibi kod-string deseni mevcut). Yakalayıp `debugPrint` + güvenli varsayılan dönmek yalnızca "yokluk normaldir" durumlarında meşru (örn. `LocationService` null döner).
+- Hata stratejisi: servis hatayı **yutmaz** — ya `rethrow` eder ya anlamlı exception fırlatır (`throw Exception('kullanici-adi-alinmis')` gibi kod-string deseni mevcut). Yakalayıp `debugPrint` + güvenli varsayılan dönmek yalnızca "yokluk normaldir" durumlarında meşru (örn. isteğe bağlı veri bulunamayınca null dönmek).
 
 ### 2.3 Ekran deseni
 
@@ -90,8 +91,8 @@ class XService {
 
 - Tüm rotalar `core/routing/app_router.dart` içinde, `createAppRouter()`'da tanımlı. Başka yerde `GoRoute` tanımlama.
 - `Navigator.push` **yasak** — `context.go` (sekme değişimi), `context.push` (üste açılan ekran), `context.pop()` (geri).
-- 5 sekme `StatefulShellRoute.indexedStack` ile: `/home`, `/search`, `/rehber`, `/favorites`, `/profile` (`_branchPaths` sırası `MainShell`'deki `NavigationBar` destinations sırasıyla **aynı olmalı**).
-- Sekme çubuğunun ÜSTÜNDE açılması gereken her rota (`/urun`, `/settings`, `/profile/edit`, `/tips`, `/tips/detay`, `/venues`, `/venues/map`) → `parentNavigatorKey: rootNavigatorKey` almak **zorunda**. Bu satır unutulursa ekran sekme kabuğunun içinde, altta NavigationBar ile açılır.
+- 5 sekme `StatefulShellRoute.indexedStack` ile: `/home`, `/search`, `/venues`, `/favorites`, `/profile` (`_branchPaths` sırası `MainShell`'deki `NavigationBar` destinations sırasıyla **aynı olmalı**).
+- Sekme çubuğunun ÜSTÜNDE açılması gereken her rota (`/urun`, `/settings`, `/profile/edit`, `/tips`, `/tips/detay`, `/rehber`, `/gluglu-ai`) → `parentNavigatorKey: rootNavigatorKey` almak **zorunda**. Bu satır unutulursa ekran sekme kabuğunun içinde, altta NavigationBar ile açılır.
 - Ekranlar arası nesne taşıma: `context.push('/urun', extra: product)` + rota builder'da `state.extra as Product` cast. Yeni rota eklerken aynı desen.
 - Auth redirect mantığı `redirect` callback'te; `GoRouterRefreshStream` (bilinçli `ChangeNotifier`, Riverpod'a taşınmaz) Firebase Auth stream'ini dinler. **Bu callback'e dokunacak her değişiklik önce onay ister** (bkz. §6).
 
@@ -125,9 +126,11 @@ Alan adları **Türkçe snake_case**. İngilizce alan adı üretmek bu repodaki 
 ### Koleksiyonlar ve gerçek alanlar
 
 **`markalar/{marka}/marka_urunleri/{docId}`** — ürünlerin gerçek kaynağı (collectionGroup ile sorgulanır):
-`id` (String — doküman içinde ayrıca tutulur, favoriler bu `id` ile eşleşir), `urun_adi`, `marka`, `resim` (URL **veya** asset adı — bkz. SafeNetworkImage), `icindekiler`, `barkod`, `durum` (`"GUVENLI" | "RISKLI" | "BILINMIYOR"`), `kategori`, `kalori`, `protein`, `karbonhidrat`.
+`id` (String — doküman içinde ayrıca tutulur, favoriler bu `id` ile eşleşir), `urun_adi`, `marka`, `resim` (URL **veya** asset adı — bkz. SafeNetworkImage), `icindekiler`, `barkod`, `durum` (`"GUVENLI" | "RISKLI" | "BILINMIYOR"`), `kategori`, `kanit_cumlesi` (String — glutensiz kanıtı, "Marka Beyanı: ..." önekiyle gelir, detay ekranı öneki kırpar; modelde opsiyonel ama `docs/seed/yukleyici` yüklemesinde zorunlu), `besin_degerleri` (map, değerler String, hepsi opsiyonel: `enerji_kcal`, `enerji_kj`, `protein`, `karbonhidrat`, `seker`, `yag`, `doymus_yag`, `trans_yag`, `tuz`, `kalsiyum`, `fosfor`, `d_vitamini`). Eski düz `kalori`/`protein`/`karbonhidrat` alanları yedek okunur; `besin_degerleri` öncelikli.
 
 **`mekanlar/{id}`**: `ad`, `aciklama`, `resim`, `puan` (num → UI'da string'e çevrilir), `mesafe` (String), `adres`, `rozet`, `etiketler` (List).
+
+**`rehber_bilgileri/{id}`**: `konu_id` (String, Rehber kartının id'si, örn. `colyak-nedir`), `baslik`, `kategori` (rozet metni), `ozet`, `bolumler` (List of Map: `{baslik, metin}`), `sira` (num, konu içi sıralama), `guncelleme_tarihi` (Timestamp). Sorgu: `where('konu_id', isEqualTo: ...)` + `limit`, sıralama Dart'ta (indeks gerekmez). Rules: okuma açık, **yazma kapalı**.
 
 **`favoriler/{userId}`**: `urun_idleri: []`, `mekan_idleri: []`, `makale_idleri: []` — hepsi `arrayUnion`/`arrayRemove` + `SetOptions(merge: true)` ile güncellenir.
 
@@ -137,7 +140,7 @@ Alan adları **Türkçe snake_case**. İngilizce alan adı üretmek bu repodaki 
 
 ### Rules'un koda dayattığı kurallar
 
-- `urunler`, `marka_urunleri`, `mekanlar`: **client yazamaz** (`write: false`). Ürün/mekan ekleyen-güncelleyen bir özellik client-side yazılamaz; veri konsoldan girilir. Böyle bir istek gelirse bunu söyle, rules değişikliği öner, onaysız `firestore.rules` değiştirme.
+- `urunler`, `marka_urunleri`, `mekanlar`, `rehber_bilgileri`: **client yazamaz** (`write: false`). Ürün/mekan ekleyen-güncelleyen bir özellik client-side yazılamaz; veri konsoldan girilir. Böyle bir istek gelirse bunu söyle, rules değişikliği öner, onaysız `firestore.rules` değiştirme.
 - `favoriler/{userId}` ve `users/{userId}`: sadece `auth.uid == userId`. Servislerde `AuthService.currentUserId` null ise sessizce erken dönme deseni bundandır.
 - Hesap silme sırası **değişmez**: önce Firestore dokümanları (username, favoriler, users), en son `user.delete()` — Auth önce silinirse rules `auth.uid == userId` şartını sağlayamaz ve dokümanlar öksüz kalır.
 
@@ -145,7 +148,7 @@ Alan adları **Türkçe snake_case**. İngilizce alan adı üretmek bu repodaki 
 
 - `whereIn` limiti 30 → uzun liste 30'luk parçalanıp `Future.wait` ile paralel sorgulanır.
 - **Ürün sorgularında `where()`/`whereIn` kullanma:** `collectionGroup('marka_urunleri')` üzerinde filtre için indeks yok (`firestore.indexes.json`'da yalnızca `urun_adi` var), sorgu `failed-precondition` verir. İndekssiz `get()` + Dart'ta filtre (`SearchService._fetchAll`, `FavoritesService.fetchProductsByIds`).
-- Sayfalama → `Paginated<T>` (`core/utils/paginated.dart`) + `startAfterDocument` (`VenuesService.fetchPage` örnek).
+- Sayfalama gerekirse `limit` + `startAfterDocument` kullanılır (şu an sayfalama yapan servis yok; eski `Paginated<T>` kaldırıldı).
 - Sayaç/streak yazımı → `runTransaction` + `SetOptions(merge: true)` (`StatsService` örnek). Sayaç eklerken bu deseni kullan, read-modify-write'ı transaction dışında yapma.
 - Tarih alanları **her zaman** `Timestamp` (`Timestamp.fromDate`), asla string.
 - Yeni alan eklerken: yazma tarafı `merge: true`, okuma tarafı toleranslı (`data['alan'] ?? varsayılan`) — eski dokümanlarda alan yoktur.
@@ -158,7 +161,7 @@ Alan adları **Türkçe snake_case**. İngilizce alan adı üretmek bu repodaki 
 Her biri "zayıf modelin yapacağı hata → önleyen kural" formatında. Bunlar teorik değil; kod/şema bu hataları davet ediyor.
 
 1. **Ürünleri `urunler` koleksiyonundan sorgulamak.** Şema dokümanları `urunler`'i tarif eder ama kod okumaz. → *Kural: ürün okuyan her sorgu `collectionGroup('marka_urunleri')` üzerinden; yeni sorgu yazmadan önce `search_service.dart`/`favorites_service.dart`'a bak.*
-2. **Tips/makaleleri Firestore'dan çekmeye çalışmak.** → *Kural: makale içeriği `TipsService.getAll()` (hardcoded); Firestore'da yalnızca favori ID listesi var. Firestore'a taşıma ayrı, onaylı iş.*
+2. **Günün Bilgisi (Tips) kayıtlarını Firestore'dan çekmeye çalışmak, ya da Rehber kartlarını hardcoded yazmak.** → *Kural: Günün Bilgisi içeriği `TipsService.getAll()` (hardcoded); Firestore'da yalnızca favori ID listesi var, taşıma ayrı onaylı iş. Rehber kartları ise yalnızca `rehber_bilgileri`'nden (`RehberService`) okunur, koda gömülmez.*
 3. **`Firebase.initializeApp(options: DefaultFirebaseOptions...)` yazmak.** Android'de google-services.json native tarafta `[DEFAULT]` app'i zaten kurar; options ile init `duplicate-app` fırlatır. → *Kural: `main.dart`'taki parametresiz çağrıya dokunma.*
 4. **Yeni rotaya `parentNavigatorKey: rootNavigatorKey` koymamak.** Ekran sekme kabuğunun içinde açılır, altta NavigationBar kalır. → *Kural: tam ekran açılan her rota rootNavigatorKey alır; sekme rotaları yalnızca `_branchPaths`'takilerdir.*
 5. **`Navigator.push(MaterialPageRoute(...))` kullanmak.** Eski spec'lerde bile geçebilir. → *Kural: yalnızca `context.go/push/pop`. Rota yoksa `app_router.dart`'a ekle.*

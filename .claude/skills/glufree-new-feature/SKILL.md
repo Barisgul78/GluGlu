@@ -63,7 +63,7 @@ class YeniService {
 ```
 - Firestore SADECE burada; UI importu yok; koleksiyon adı `app_constants.dart` sabitinden.
 - `AuthService.currentUserId == null` ele alınır (kullanıcıya-özel veri ise).
-- En yakın mevcut servisi bul, desenini kopyala: sayfalama → `VenuesService`, array-favori → `FavoritesService`, sayaç/transaction → `StatsService`, auth akışı → `AuthService`.
+- En yakın mevcut servisi bul, desenini kopyala: array-favori → `FavoritesService`, sayaç/transaction → `StatsService`, auth akışı → `AuthService`.
 
 ### 2c. Ortak widget (`features/<f>/presentation/widgets/`)
 Aynı feature'da 2+ ekranda kullanılacak parça buraya; 2+ feature kullanacaksa `core/widgets/`. Tek ekranlık parça ekranın private metodu kalır (`_buildX`).

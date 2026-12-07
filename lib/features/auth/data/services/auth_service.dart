@@ -105,6 +105,7 @@ class AuthService {
       await _usernameDoc(username).delete();
     }
     await _db.collection(kFavorilerCollection).doc(uid).delete();
+    await _db.collection(kSohbetlerCollection).doc(uid).delete();
     await _db.collection(kUsersCollection).doc(uid).delete();
 
     await user.delete();

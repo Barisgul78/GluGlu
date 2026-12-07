@@ -12,7 +12,7 @@ Bu skill, kod yazmadan önce cevaplanması gereken üç soruyu kapatır:
 
 1. Alan adları **Türkçe snake_case**. İngilizce alan adı uydurma — yazdığın veri hiçbir ekranda görünmez.
 2. Ürünler `collectionGroup('marka_urunleri')` ile okunur. Kök `urunler` koleksiyonunu sorgulayan kod yazma (şemada var, kod kullanmaz).
-3. Makaleler (Tips) Firestore'da **değil** — `TipsService._tips` hardcoded. Firestore'da yalnızca favori makale ID listesi tutulur.
+3. Günün Bilgisi (Tips) Firestore'da **değil** — `TipsService._tips` hardcoded. Firestore'da yalnızca favori makale ID listesi tutulur. Rehber bilgi kartları ise Firestore'dadır: `rehber_bilgileri` (aşağıda), yalnızca `RehberService` okur.
 4. Tarihler her zaman `Timestamp` (`Timestamp.fromDate(...)`), asla string.
 5. Koleksiyon adları `lib/core/constants/app_constants.dart`'taki `k...Collection` sabitlerinden. String literal yazma.
 6. Firestore çağrısı yalnızca `data/services/` altındaki statik servis sınıflarında. Ekran dosyasına `FirebaseFirestore.instance` yazılmaz (tek meşru istisna: servisten dönen stream'i `StreamBuilder`'a vermek).
@@ -23,7 +23,7 @@ Bu skill, kod yazmadan önce cevaplanması gereken üç soruyu kapatır:
 
 | Alan | Tip | Not |
 |---|---|---|
-| `id` | String | Doküman içinde ayrıca tutulur; `whereIn('id', ...)` buna dayanır |
+| `id` | String | Doküman içinde ayrıca tutulur; favoriler bu `id` ile eşleşir |
 | `urun_adi` | String | Karışık büyük/küçük harfli — prefix sorgusu çalışmaz |
 | `marka` | String | |
 | `resim` | String | URL **veya** asset adı → UI'da her zaman `SafeNetworkImage` |
@@ -31,7 +31,9 @@ Bu skill, kod yazmadan önce cevaplanması gereken üç soruyu kapatır:
 | `barkod` | String? | |
 | `durum` | String | `"GUVENLI"` \| `"RISKLI"` \| `"BILINMIYOR"` → `ProductStatus` enum |
 | `kategori` | String | Model varsayılanı `'Genel'` |
-| `kalori`, `protein`, `karbonhidrat` | String | Model'de `nutrition` map'ine gider, varsayılan `'N/A'` |
+| `kanit_cumlesi` | String? | Glutensiz kanıtı, "Marka Beyanı: ..." önekiyle; detay ekranı öneki kırpar. Modelde opsiyonel, `docs/seed/yukleyici` yüklemesinde zorunlu |
+| `besin_degerleri` | Map\<String,String\>? | Anahtarlar: `enerji_kcal`, `enerji_kj`, `protein`, `karbonhidrat`, `seker`, `yag`, `doymus_yag`, `trans_yag`, `tuz`, `kalsiyum`, `fosfor`, `d_vitamini`. Hepsi opsiyonel; boş değerler modelde atlanır |
+| `kalori`, `protein`, `karbonhidrat` | String? | Eski düz alanlar; `nutrition` map'ine yedek okunur, `besin_degerleri` öncelikli. Boşsa map'e girmez |
 
 Model: `lib/features/search/data/models/product.dart`. Rules: okuma herkese açık, **yazma kapalı**.
 collectionGroup sorguları için rules'ta wildcard kuralı ve `firestore.indexes.json`'da `urun_adi` fieldOverride mevcut.
@@ -39,7 +41,12 @@ collectionGroup sorguları için rules'ta wildcard kuralı ve `firestore.indexes
 ### `mekanlar/{id}` — mekanlar
 
 `ad`, `aciklama`, `resim`, `puan` (num — UI string'e çevirir), `mesafe` (String, örn. "1.2 km"), `adres`, `rozet` (varsayılan "Glutensiz"), `etiketler` (List\<String\>).
-Model: `venue.dart`. Rules: okuma açık, **yazma kapalı**. Koordinat alanı **yok** — haritada mekan pin'i gerektiren iş için önce kullanıcıya sor.
+Şu an modeli/servisi yok (eski mekan ekranları silindi, yeni sayfa tasarlanacak). Rules: okuma açık, **yazma kapalı**. Koordinat alanı **yok** — haritada mekan pin'i gerektiren iş için önce kullanıcıya sor.
+
+### `rehber_bilgileri/{id}` — Rehber bilgi kartları
+
+`konu_id` (String, Rehber kartının id'si, örn. `colyak-nedir`), `baslik`, `kategori` (rozet metni), `ozet`, `bolumler` (List<Map> `{baslik, metin}`), `sira` (num), `guncelleme_tarihi` (Timestamp).
+Model: `Tip.fromFirestore` (`tip.dart`), servis: `rehber_service.dart`. Sorgu `where('konu_id', isEqualTo: ...)` + `limit`, sıralama Dart'ta (indeks yok). Rules: okuma açık, **yazma kapalı**. İçerik `docs/seed/yukleyici/yukle_rehber.js` ile yüklenir (deneme → `--yaz` → metin düzeltmesinde `--guncelle`).
 
 ### `favoriler/{userId}` — kullanıcı favorileri
 
@@ -71,23 +78,22 @@ Kontrol `AuthService.isUsernameTaken` — where sorgusu değil, doküman ID ile 
 
 ## 2. Sorgu desenleri (kopyala-uyarla)
 
-**whereIn 30 limiti** — uzun ID listesi parçalanır, paralel sorgulanır (`FavoritesService.fetchProductsByIds`):
+**whereIn 30 limiti** — uzun ID listesi 30'luk parçalanır, `Future.wait` ile paralel sorgulanır (örnek: `FavoritesService` eski hali; şu an repoda `whereIn` kullanan sorgu yok).
+
+**Ürün sorgusunda `where()`/`whereIn` YASAK** — `collectionGroup('marka_urunleri')` üzerinde filtre için indeks yok (`firestore.indexes.json`'da yalnızca `urun_adi` fieldOverride'ı var), sorgu `failed-precondition` fırlatır. Kimlikle ürün bulma deseni (`FavoritesService.fetchProductsByIds`):
 
 ```dart
-final chunks = _chunk(ids, 30);
-final results = await Future.wait(chunks.map((chunk) =>
-    FirebaseFirestore.instance
-        .collectionGroup('marka_urunleri')
-        .where('id', whereIn: chunk)
-        .get()));
+final snap = await FirebaseFirestore.instance.collectionGroup('marka_urunleri').get();
+final byId = {for (final d in snap.docs) ...};   // Product.fromFirestore(d.data()) → id'ye göre
+return ids.map((id) => byId[id]).whereType<Product>().toList();
 ```
 
-**Sayfalama** — `Paginated<T>` (`core/utils/paginated.dart`) + `startAfterDocument` (`VenuesService.fetchPage`):
+**Sayfalama** — `limit` + `startAfterDocument` (şu an kullanan servis yok; `Paginated<T>` kaldırıldı, gerekirse yeniden yazılır):
 
 ```dart
 Query ref = col.limit(limit);
 if (startAfter != null) ref = ref.startAfterDocument(startAfter);
-// dönüş: Paginated(items, lastDocument, hasMore: docs.length == limit)
+// hasMore: docs.length == limit
 ```
 
 **Sayaç/read-modify-write** — her zaman `runTransaction` + `SetOptions(merge: true)` (`StatsService._bumpCounter` örnek). Transaction dışında get→set yazma; iki cihaz aynı anda yazarsa sayaç kaybolur.

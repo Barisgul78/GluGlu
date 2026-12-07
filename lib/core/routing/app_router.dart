@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:latlong2/latlong.dart';
 
+import '../../features/ai_chat/presentation/screens/ai_chat_screen.dart';
 import '../../features/auth/data/services/auth_service.dart';
 import '../../features/auth/presentation/screens/login_screen.dart';
 import '../../features/auth/presentation/screens/register_screen.dart';
@@ -25,13 +25,12 @@ import '../../features/tips/data/models/tip.dart';
 import '../../features/tips/presentation/screens/rehber_screen.dart';
 import '../../features/tips/presentation/screens/tip_detail_screen.dart';
 import '../../features/tips/presentation/screens/tips_list_screen.dart';
-import '../../features/venues/presentation/screens/venue_map_screen.dart';
 import '../../features/venues/presentation/screens/venues_screen.dart';
 import 'main_shell.dart';
 import 'route_error_screen.dart';
 
 // Sekme sırası MainShell'deki NavigationBar destinations sırasıyla aynı olmalı.
-const _branchPaths = ['/home', '/search', '/rehber', '/favorites', '/profile'];
+const _branchPaths = ['/home', '/search', '/venues', '/favorites', '/profile'];
 
 GoRouter createAppRouter({required bool showOnboarding}) {
   final rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -105,28 +104,9 @@ GoRouter createAppRouter({required bool showOnboarding}) {
         ],
       ),
       GoRoute(
-        path: '/venues',
+        path: '/rehber',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (context, state) => const VenuesScreen(),
-        routes: [
-          GoRoute(
-            path: 'map',
-            parentNavigatorKey: rootNavigatorKey,
-            builder: (context, state) {
-              final args = state.extra;
-              if (args is! Map<String, Object?>) return const RouteErrorScreen();
-              final center = args['center'];
-              final hasUserLocation = args['hasUserLocation'];
-              if (center is! LatLng || hasUserLocation is! bool) {
-                return const RouteErrorScreen();
-              }
-              return VenueMapScreen(
-                center: center,
-                hasUserLocation: hasUserLocation,
-              );
-            },
-          ),
-        ],
+        builder: (context, state) => const RehberScreen(),
       ),
       GoRoute(
         path: '/urun',
@@ -138,6 +118,15 @@ GoRouter createAppRouter({required bool showOnboarding}) {
             product: product,
             onBack: () => context.pop(),
           );
+        },
+      ),
+      GoRoute(
+        path: '/gluglu-ai',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) {
+          // Anasayfa çipinden gelirse ilk mesaj metni (String), yoksa boş sohbet
+          final prompt = state.extra;
+          return AiChatScreen(initialPrompt: prompt is String ? prompt : null);
         },
       ),
       GoRoute(
@@ -182,9 +171,7 @@ GoRouter createAppRouter({required bool showOnboarding}) {
           StatefulShellBranch(routes: [
             GoRoute(
               path: _branchPaths[0],
-              builder: (context, state) => HomeScreen(
-                onTabChange: (i) => context.go(_branchPaths[i]),
-              ),
+              builder: (context, state) => const HomeScreen(),
             ),
           ]),
           StatefulShellBranch(routes: [
@@ -196,7 +183,7 @@ GoRouter createAppRouter({required bool showOnboarding}) {
           StatefulShellBranch(routes: [
             GoRoute(
               path: _branchPaths[2],
-              builder: (context, state) => const RehberScreen(),
+              builder: (context, state) => const VenuesScreen(),
             ),
           ]),
           StatefulShellBranch(routes: [
