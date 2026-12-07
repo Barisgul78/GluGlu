@@ -1,0 +1,4 @@
+node_modules/
+# Servis hesabı anahtarı asla repoya girmesin
+*adminsdk*.json
+servis-hesabi*.json
