@@ -23,7 +23,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: kOnPrimary,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSizes.radiusLg)),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppSizes.radiusLg)),
         title: Text(
           'Hesabı silmek istediğine emin misin?',
           style: GoogleFonts.manrope(
@@ -35,9 +36,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         content: Text(
           'Bu işlem geri alınamaz. Tüm ürün/mekan/makale favorilerin ve profil bilgilerin kalıcı olarak silinir.',
           style: GoogleFonts.manrope(
-            color: kOnSurfaceVariant,
-            fontSize: AppSizes.fontMd,
-            fontWeight: FontWeight.w500),
+              color: kOnSurfaceVariant,
+              fontSize: AppSizes.fontMd,
+              fontWeight: FontWeight.w500),
         ),
         actions: [
           TextButton(
@@ -74,10 +75,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  void _soon() => showInfoSnackBar(context, 'Yakında');
+  Future<void> _signOut() async {
+    await AuthService.signOut();
+    if (!mounted) return;
+    context.go('/sign');
+  }
 
   @override
   Widget build(BuildContext context) {
+    final user = AuthService.currentUser;
+    final isAnonymous = AuthService.isAnonymous;
+    final email = user?.email ?? '';
+
     return Scaffold(
       backgroundColor: kBackground,
       body: SafeArea(
@@ -93,17 +102,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    sectionHeading('Tercihler'),
-                    _buildPreferencesGroup(),
+                    const _SectionLabel('HESAP GÜVENLİĞİ'),
+                    _buildSecuritySection(
+                      email: email,
+                      isAnonymous: isAnonymous,
+                      emailVerified: user?.emailVerified ?? false,
+                    ),
                     const SizedBox(height: AppSizes.lg),
-                    sectionHeading('Hakkında ve yasal'),
-                    _buildAboutSection(),
+                    const _SectionLabel('VERİ VE GEÇMİŞ'),
+                    _buildDataSection(),
                     const SizedBox(height: AppSizes.lg),
-                    sectionHeading('Bağlantıda kal'),
-                    _buildSocialRow(),
+                    const _SectionLabel('DESTEK VE YASAL'),
+                    _buildSupportSection(),
                     const SizedBox(height: AppSizes.lg),
-                    sectionHeading('Hesap yönetimi'),
-                    _buildAccountSection(),
+                    _buildSessionActions(),
                     const SizedBox(height: AppSizes.xl),
                   ],
                 ),
@@ -115,350 +127,344 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  // ── Tercihler (gerçek tema/dil geçişi bağlı değil — dokunuş "Yakında" der) ──
-  Widget _buildPreferencesGroup() {
+  // Satırların işlevi sonraki aşamada bağlanacak; şimdilik onTap yok.
+  Widget _buildSecuritySection({
+    required String email,
+    required bool isAnonymous,
+    required bool emailVerified,
+  }) {
+    return _SettingsCard(
+      children: [
+        _SettingsRow(
+          title: email.isNotEmpty ? email : 'Misafir hesabı',
+          subtitle: 'Kayıtlı e-posta adresi',
+          trailing: isAnonymous ? null : _VerifiedPill(verified: emailVerified),
+        ),
+        const _SettingsRow(
+          title: 'Şifre Sıfırlama Bağlantısı Gönder',
+          subtitle: 'E-postana güvenli yenileme linki gelir',
+          trailing: _ActionText('Gönder →', color: kOnSurface),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDataSection() {
+    return const _SettingsCard(
+      children: [
+        _SettingsRow(
+          title: 'GluGu AI Sohbet Geçmişini Temizle',
+          subtitle: 'Kayıtlı asistan mesajlarını siler',
+          trailing: _ActionText('Temizle', color: kSecondary),
+        ),
+        _SettingsRow(
+          title: 'Son Ürün Aramalarını Temizle',
+          subtitle: 'Cihazdaki arama geçmişini sıfırlar',
+          trailing: _ActionText('Sıfırla', color: kSecondary),
+        ),
+        _SettingsRow(
+          title: 'Verilerimi Dışa Aktar (JSON)',
+          subtitle: 'Profil ve favori özetini paylaş / kaydet',
+          trailing: _ActionText(
+            'İndir',
+            color: kOnSurface,
+            icon: Icons.file_download_outlined,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSupportSection() {
+    return const _SettingsCard(
+      children: [
+        _SettingsRow(
+          leadingIcon: Icons.mark_email_unread_outlined,
+          title: 'Ürün Öner / Geri Bildirim Gönder',
+          trailing: _Chevron(),
+        ),
+        _SettingsRow(
+          leadingIcon: Icons.favorite,
+          leadingColor: kPrimary,
+          title: "GluGlu'yu Arkadaşına Öner",
+          trailing: _Chevron(),
+        ),
+        _SettingsRow(
+          leadingIcon: Icons.lock_outline,
+          title: 'Gizlilik Politikası & Tıbbi Uyarı',
+          trailing: _Chevron(),
+        ),
+        _SettingsRow(
+          leadingIcon: Icons.description_outlined,
+          title: 'Kullanım Koşulları',
+          trailing: _VersionAndChevron(),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSessionActions() {
+    return Column(
+      children: [
+        SizedBox(
+          width: double.infinity,
+          height: 52,
+          child: OutlinedButton(
+            onPressed: _signOut,
+            style: OutlinedButton.styleFrom(
+              backgroundColor: kOnPrimary,
+              foregroundColor: kOnSurface,
+              side: const BorderSide(color: kOutlineVariant),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppSizes.radiusLg),
+              ),
+            ),
+            child: Text(
+              'Çıkış Yap',
+              style: GoogleFonts.manrope(
+                color: kOnSurface,
+                fontWeight: FontWeight.w800,
+                fontSize: AppSizes.font15,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSizes.space12),
+        SizedBox(
+          width: double.infinity,
+          height: 52,
+          child: OutlinedButton(
+            onPressed:
+                _isDeleting ? null : () => _confirmAndDeleteAccount(context),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: kErrorContainer.withValues(alpha: 0.6),
+              side: BorderSide(color: kError.withValues(alpha: 0.3)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppSizes.radiusLg),
+              ),
+            ),
+            child: _isDeleting
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: kError),
+                  )
+                : Text(
+                    'Hesabı ve Tüm Verileri Kalıcı Sil',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.manrope(
+                      color: kOnErrorContainer,
+                      fontWeight: FontWeight.w800,
+                      fontSize: AppSizes.font15,
+                    ),
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// Kartın üstündeki büyük harfli küçük bölüm etiketi.
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSizes.sm + 4),
+      child: Text(
+        text,
+        style: GoogleFonts.manrope(
+          color: kOnSurfaceVariant,
+          fontWeight: FontWeight.w800,
+          fontSize: AppSizes.font13,
+          letterSpacing: 0.8,
+        ),
+      ),
+    );
+  }
+}
+
+// Beyaz kart; satırlar arasına ince ayraç koyar.
+class _SettingsCard extends StatelessWidget {
+  const _SettingsCard({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
-      decoration: _cardDecoration(),
+      decoration: cardDecoration(radius: AppSizes.radiusXl - 4),
       child: Column(
         children: [
-          _SettingsRow(
-            icon: Icons.dark_mode_outlined,
-            title: 'Karanlık mod',
-            subtitle: 'Koyu tema kullan',
-            trailing: Switch(value: false, onChanged: (_) => _soon()),
-          ),
-          sectionDivider(),
-          const _SettingsRow(
-            icon: Icons.language_outlined,
-            title: 'Dil seçimi',
-            subtitle: 'Uygulama dili',
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-                AppSizes.md, 0, AppSizes.md, AppSizes.md),
-            child: _LanguageSegments(onTap: _soon),
-          ),
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) sectionDivider(),
+            children[i],
+          ],
         ],
       ),
     );
   }
-
-  // ── Hakkında ve yasal (hardcoded) ─────────────────────────────────────────
-  Widget _buildAboutSection() {
-    return Column(
-      children: [
-        Container(
-          decoration: _cardDecoration(
-            color: kPrimaryFixed.withValues(alpha: 0.45),
-          ),
-          child: _SettingsRow(
-            icon: Icons.eco_outlined,
-            iconBg: kPrimaryFixed.withValues(alpha: 0.7),
-            title: 'GluGlu',
-            subtitle: 'Çölyak yaşam rehberi',
-            trailing: Container(
-              padding: const EdgeInsets.symmetric(horizontal: AppSizes.space10, vertical: AppSizes.xs),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(AppSizes.radiusSm),
-              ),
-              child: Text(
-                'v1.0.0',
-                style: GoogleFonts.manrope(
-                  color: kOnSurface,
-                  fontSize: AppSizes.fontSm - 1,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: AppSizes.sm + 4),
-        Container(
-          decoration: _cardDecoration(),
-          child: Column(
-            children: [
-              _SettingsRow(
-                icon: Icons.lock_outline,
-                title: 'Gizlilik Politikası',
-                onTap: _soon,
-                trailing: const _Chevron(),
-              ),
-              sectionDivider(),
-              _SettingsRow(
-                icon: Icons.description_outlined,
-                title: 'Kullanım Koşulları',
-                onTap: _soon,
-                trailing: const _Chevron(),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  // ── Bağlantıda kal (hardcoded) ────────────────────────────────────────────
-  Widget _buildSocialRow() {
-    const gap = SizedBox(width: AppSizes.sm + 4);
-    return Row(
-      children: [
-        Expanded(child: _SocialTile(
-            icon: Icons.camera_alt_outlined, label: 'Instagram', onTap: _soon)),
-        gap,
-        Expanded(child: _SocialTile(
-            icon: Icons.close_rounded, label: 'X', onTap: _soon)),
-        gap,
-        Expanded(child: _SocialTile(
-            icon: Icons.smart_display_outlined, label: 'YouTube', onTap: _soon)),
-        gap,
-        Expanded(child: _SocialTile(
-            icon: Icons.mail_outline, label: 'E-posta', onTap: _soon)),
-      ],
-    );
-  }
-
-  // ── Hesap yönetimi (veri indirme "Yakında"; hesap silme gerçek) ───────────
-  Widget _buildAccountSection() {
-    return Column(
-      children: [
-        Container(
-          decoration: _cardDecoration(),
-          child: _SettingsRow(
-            icon: Icons.download_outlined,
-            title: 'Verilerimi indir',
-            subtitle: 'GDPR kapsamında tüm verilerini al',
-            onTap: _soon,
-            trailing: const _Chevron(),
-          ),
-        ),
-        const SizedBox(height: AppSizes.sm + 4),
-        Container(
-          decoration: cardDecoration(
-            color: kErrorContainer.withValues(alpha: 0.6),
-            borderColor: kError.withValues(alpha: 0.3),
-            radius: AppSizes.radiusXl - 4,
-          ),
-          child: _SettingsRow(
-            icon: Icons.delete_outline,
-            iconBg: kError.withValues(alpha: 0.12),
-            iconColor: kError,
-            title: 'Hesabı sil',
-            subtitle: 'Tüm verilerin kalıcı olarak silinir',
-            titleColor: kOnErrorContainer,
-            subtitleColor: kError,
-            onTap: _isDeleting ? null : () => _confirmAndDeleteAccount(context),
-            trailing: _isDeleting
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: kError),
-                  )
-                : const _Chevron(color: kError),
-          ),
-        ),
-      ],
-    );
-  }
-
-  BoxDecoration _cardDecoration({Color color = kOnPrimary}) =>
-      cardDecoration(color: color, radius: AppSizes.radiusXl - 4);
 }
 
-// Kart içi satır: yuvarlak-kare pastel ikon kutusu + başlık/alt yazı + sağ eleman.
+// Kart içi satır: isteğe bağlı sol ikon, başlık/alt yazı, sağ eleman.
 class _SettingsRow extends StatelessWidget {
   const _SettingsRow({
-    required this.icon,
     required this.title,
     this.subtitle,
     this.trailing,
-    this.onTap,
-    this.iconBg = kPastelGreen,
-    this.iconColor = kPrimary,
-    this.titleColor = kOnSurface,
-    this.subtitleColor = kOnSurfaceVariant,
+    this.leadingIcon,
+    this.leadingColor = kOnSurface,
   });
 
-  final IconData icon;
   final String title;
   final String? subtitle;
   final Widget? trailing;
-  final VoidCallback? onTap;
-  final Color iconBg;
-  final Color iconColor;
-  final Color titleColor;
-  final Color subtitleColor;
+  final IconData? leadingIcon;
+  final Color leadingColor;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Padding(
-        padding: const EdgeInsets.all(AppSizes.md),
-        child: Row(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: iconBg,
-                borderRadius: BorderRadius.circular(AppSizes.radiusMd),
-              ),
-              child: Icon(icon, color: iconColor, size: AppSizes.icon22),
-            ),
-            const SizedBox(width: AppSizes.sm + 4),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSizes.md,
+        vertical: AppSizes.space14,
+      ),
+      child: Row(
+        children: [
+          if (leadingIcon != null) ...[
+            Icon(leadingIcon, color: leadingColor, size: AppSizes.icon20),
+            const SizedBox(width: AppSizes.space12),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.manrope(
+                    color: kOnSurface,
+                    fontWeight: FontWeight.bold,
+                    fontSize: AppSizes.fontMd,
+                  ),
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: AppSizes.space2),
                   Text(
-                    title,
+                    subtitle!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.manrope(
-                      color: titleColor,
-                      fontWeight: FontWeight.bold,
-                      fontSize: AppSizes.font15,
+                      color: kOnSurfaceVariant,
+                      fontSize: AppSizes.fontSm,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: AppSizes.space2),
-                    Text(
-                      subtitle!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.manrope(
-                        color: subtitleColor,
-                        fontSize: AppSizes.fontSm,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
                 ],
-              ),
+              ],
             ),
-            if (trailing != null) ...[
-              const SizedBox(width: AppSizes.sm),
-              trailing!,
-            ],
+          ),
+          if (trailing != null) ...[
+            const SizedBox(width: AppSizes.sm),
+            trailing!,
           ],
+        ],
+      ),
+    );
+  }
+}
+
+// Sağdaki metin eylemi ("Temizle", "Gönder →" ...).
+class _ActionText extends StatelessWidget {
+  const _ActionText(this.text, {required this.color, this.icon});
+
+  final String text;
+  final Color color;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          text,
+          style: GoogleFonts.manrope(
+            color: color,
+            fontSize: AppSizes.font13,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        if (icon != null) ...[
+          const SizedBox(width: AppSizes.xs),
+          Icon(icon, color: color, size: AppSizes.iconSm),
+        ],
+      ],
+    );
+  }
+}
+
+class _VerifiedPill extends StatelessWidget {
+  const _VerifiedPill({required this.verified});
+
+  final bool verified;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSizes.space12,
+        vertical: AppSizes.space6,
+      ),
+      decoration: BoxDecoration(
+        color: verified ? kPrimaryFixed : kErrorContainer,
+        borderRadius: BorderRadius.circular(AppSizes.radiusFull),
+      ),
+      child: Text(
+        verified ? 'Doğrulandı' : 'Doğrulanmadı',
+        style: GoogleFonts.manrope(
+          color: verified ? kPrimary : kOnErrorContainer,
+          fontSize: AppSizes.fontSm,
+          fontWeight: FontWeight.w700,
         ),
       ),
+    );
+  }
+}
+
+class _VersionAndChevron extends StatelessWidget {
+  const _VersionAndChevron();
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          'v1.0.0',
+          style: GoogleFonts.manrope(
+            color: kOnSurfaceVariant,
+            fontSize: AppSizes.fontSm,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const _Chevron(),
+      ],
     );
   }
 }
 
 class _Chevron extends StatelessWidget {
-  const _Chevron({this.color = kOnSurfaceVariant});
-
-  final Color color;
+  const _Chevron();
 
   @override
-  Widget build(BuildContext context) =>
-      Icon(Icons.chevron_right, color: color, size: AppSizes.icon22);
-}
-
-// Türkçe / English seçici — dil geçişi henüz bağlı değil, Türkçe seçili sabit.
-class _LanguageSegments extends StatelessWidget {
-  const _LanguageSegments({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(AppSizes.xs),
-        decoration: BoxDecoration(
-          color: kPastelGray,
-          borderRadius: BorderRadius.circular(AppSizes.radiusMd),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: AppSizes.sm + 4),
-                decoration: BoxDecoration(
-                  color: kPrimary,
-                  borderRadius: BorderRadius.circular(AppSizes.radiusMd - 2),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(Icons.check, color: Colors.white, size: AppSizes.iconSm),
-                    const SizedBox(width: AppSizes.sm - 2),
-                    Text(
-                      'Türkçe',
-                      style: GoogleFonts.manrope(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: AppSizes.fontMd,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Expanded(
-              child: Center(
-                child: Text(
-                  'English',
-                  style: GoogleFonts.manrope(
-                    color: kOnSurfaceVariant,
-                    fontWeight: FontWeight.w600,
-                    fontSize: AppSizes.fontMd,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// "Bağlantıda kal" karosu: üstte ikon, altında etiket.
-class _SocialTile extends StatelessWidget {
-  const _SocialTile({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          vertical: AppSizes.md,
-          horizontal: AppSizes.xs,
-        ),
-        decoration: cardDecoration(radius: AppSizes.radiusLg),
-        child: Column(
-          children: [
-            Icon(icon, color: kOnSurfaceVariant, size: AppSizes.icon22),
-            const SizedBox(height: AppSizes.sm),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.manrope(
-                color: kOnSurfaceVariant,
-                fontSize: AppSizes.fontSm - 1,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => const Icon(Icons.chevron_right,
+      color: kOnSurfaceVariant, size: AppSizes.icon22);
 }
