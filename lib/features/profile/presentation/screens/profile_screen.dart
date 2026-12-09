@@ -65,8 +65,6 @@ class ProfileScreen extends StatelessWidget {
               if (isAnonymous || uid == null) ...[
                 _buildIdentity(context, 'Misafir', email),
                 const SizedBox(height: AppSizes.lg),
-                _buildHealthCardLink(context),
-                const SizedBox(height: AppSizes.md),
                 const HealthJourneyCard(),
               ] else
                 StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
@@ -91,8 +89,6 @@ class ProfileScreen extends StatelessWidget {
                       children: [
                         _buildIdentity(context, displayName, subtitle),
                         const SizedBox(height: AppSizes.lg),
-                        _buildHealthCardLink(context),
-                        const SizedBox(height: AppSizes.md),
                         HealthJourneyCard(firstName: firstName),
                       ],
                     );
@@ -238,71 +234,6 @@ class ProfileScreen extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildHealthCardLink(BuildContext context) {
-    return GestureDetector(
-      onTap: () {
-        // Anonim hesap çıkışta kaybolur; kart kalıcı bir hesaba bağlanmalı.
-        if (AuthService.isAnonymous) {
-          showInfoSnackBar(
-              context, 'Sağlık kartı için hesap oluşturman gerekiyor.');
-          return;
-        }
-        context.push('/saglik-karti');
-      },
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(AppSizes.md + AppSizes.xs),
-        decoration: BoxDecoration(
-          color: kPrimary,
-          borderRadius: BorderRadius.circular(AppSizes.radiusXl),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: kOnPrimary.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(AppSizes.radiusMd),
-              ),
-              child: const Icon(Icons.badge_outlined,
-                  color: kOnPrimary, size: AppSizes.iconMd),
-            ),
-            const SizedBox(width: AppSizes.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Sağlık kartım',
-                    style: GoogleFonts.manrope(
-                      color: kOnPrimary,
-                      fontWeight: FontWeight.bold,
-                      fontSize: AppSizes.fontXl,
-                    ),
-                  ),
-                  const SizedBox(height: AppSizes.space2),
-                  Text(
-                    'Beslenme ihtiyaçlarını kolayca paylaş.',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.manrope(
-                      color: kOnPrimary.withValues(alpha: 0.85),
-                      fontSize: AppSizes.fontMd - 1,
-                      fontWeight: FontWeight.w600,
-                      height: 1.3,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Icon(Icons.chevron_right, color: kOnPrimary),
-          ],
-        ),
-      ),
     );
   }
 

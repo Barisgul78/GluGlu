@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../../../core/theme/app_colors.dart';
 import '../../../../../core/constants/app_sizes.dart';
 import '../../../../../core/utils/date_utils.dart' as du;
+import '../../../tips/presentation/widgets/category_badge.dart';
 import '../../../tips/presentation/widgets/tip_image.dart';
 import '../../../auth/data/services/auth_service.dart';
 import '../../../tips/data/models/rehber_topic.dart';
@@ -117,10 +118,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(height: AppSizes.lg),
                   _buildGreeting(),
                   const SizedBox(height: AppSizes.lg),
-                  _buildSectionHeader(
-                    'Günün İpucu',
-                    onTap: () => context.push('/rehber'),
-                  ),
+                  _buildSectionHeader('Günün İpucu'),
                   const SizedBox(height: AppSizes.sm + 4),
                   _buildDailyTips(),
                   const SizedBox(height: AppSizes.xl),
@@ -300,8 +298,8 @@ class _HomeScreenState extends State<HomeScreen> {
           Row(
             children: [
               Expanded(
-                  child: _aiChip(
-                      'Etiket okuma', 'Etiket okuma nasıl yapılır?')),
+                  child:
+                      _aiChip('Etiket okuma', 'Etiket okuma nasıl yapılır?')),
               const SizedBox(width: AppSizes.space10),
               Expanded(
                   child: _aiChip('Dışarıda yemek',
@@ -387,7 +385,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // ── Günün İpucu (Rehber soruları, tam genişlik kart + noktalar) ───────────
+  // ── Günün İpucu (Rehber soruları, büyük kart + noktalar) ──────────────────
   Widget _buildDailyTips() {
     if (_loadingTips) {
       return const Padding(
@@ -436,7 +434,7 @@ class _HomeScreenState extends State<HomeScreen> {
       children: [
         // Gölgenin kırpılmaması için sayfa dikey boşluk taşır
         SizedBox(
-          height: 118,
+          height: 340,
           child: PageView.builder(
             controller: _tipPageCtrl,
             itemCount: _dailyTips.length,
@@ -469,10 +467,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // Dart toUpperCase Türkçe i/ı'yı bilmez; önce elle çevrilir
-  String _trUpper(String s) =>
-      s.replaceAll('i', 'İ').replaceAll('ı', 'I').toUpperCase();
-
   Widget _tipCard(Tip tip) {
     final radius = BorderRadius.circular(AppSizes.radiusLg);
     return Container(
@@ -481,8 +475,8 @@ class _HomeScreenState extends State<HomeScreen> {
         boxShadow: [
           BoxShadow(
             color: kOnSurface.withValues(alpha: 0.06),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
@@ -490,66 +484,73 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Material(
         color: Colors.white,
         borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
-          borderRadius: radius,
           onTap: () => context.push('/tips/detay', extra: tip),
-          child: Padding(
-            padding: const EdgeInsets.all(AppSizes.space10),
-            child: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(AppSizes.radiusMd),
-                  child: SizedBox(
-                    width: 72,
-                    height: 72,
-                    child: TipImage(asset: tip.imageAsset),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Görsel + kategori rozeti
+              Stack(
+                children: [
+                  SizedBox(
+                    height: 180,
+                    width: double.infinity,
+                    child: TipImage(asset: tip.imageAsset, iconSize: 48),
                   ),
-                ),
-                const SizedBox(width: AppSizes.space12),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _trUpper(tip.category),
-                        style: GoogleFonts.manrope(
-                          color: kOnSurfaceVariant,
-                          fontSize: AppSizes.fontXs,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.6,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: AppSizes.space2),
-                      Text(
-                        tip.title,
-                        style: GoogleFonts.manrope(
-                          color: kOnSurface,
-                          fontSize: AppSizes.fontLg,
-                          fontWeight: FontWeight.w700,
-                          height: 1.25,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: AppSizes.space2),
-                      Text(
-                        du.formatDate(tip.date),
-                        style: GoogleFonts.manrope(
-                          color: kOnSurfaceVariant,
-                          fontSize: AppSizes.fontXs + 1,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
+                  Positioned(
+                    bottom: AppSizes.sm,
+                    left: AppSizes.sm,
+                    child: CategoryBadge(
+                      label: tip.category,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: AppSizes.sm + 2, vertical: 3),
+                      fontSize: AppSizes.fontXs + 1,
+                    ),
                   ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.all(AppSizes.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      tip.title,
+                      style: GoogleFonts.manrope(
+                        color: kOnSurface,
+                        fontSize: AppSizes.fontLg,
+                        fontWeight: FontWeight.w700,
+                        height: 1.3,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: AppSizes.xs),
+                    Text(
+                      tip.summary,
+                      style: GoogleFonts.manrope(
+                        color: kOnSurfaceVariant,
+                        fontSize: AppSizes.fontSm + 1,
+                        fontWeight: FontWeight.w600,
+                        height: 1.5,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: AppSizes.xs),
+                    Text(
+                      du.formatDate(tip.date),
+                      style: GoogleFonts.manrope(
+                        color: kOnSurfaceVariant,
+                        fontSize: AppSizes.fontXs + 1,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ),
-                const Icon(Icons.chevron_right_rounded,
-                    color: kOutline, size: AppSizes.icon20),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -596,8 +597,8 @@ class _HomeScreenState extends State<HomeScreen> {
         borderRadius: radius,
         child: InkWell(
           borderRadius: radius,
-          onTap: () => context.push('/tips',
-              extra: {'topicId': topic.id, 'title': topic.name}),
+          onTap: () => context
+              .push('/tips', extra: {'topicId': topic.id, 'title': topic.name}),
           child: Padding(
             padding: const EdgeInsets.symmetric(
                 horizontal: AppSizes.space10, vertical: AppSizes.space10),
