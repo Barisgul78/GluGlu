@@ -154,6 +154,14 @@ class AuthService {
     return _auth.currentUser?.emailVerified ?? false;
   }
 
+  // ── Şifre sıfırlama ────────────────────────────────────────────────────────
+  static Future<void> sendPasswordReset(String email) async {
+    if (email.trim().isEmpty) {
+      throw FirebaseAuthException(code: 'invalid-email');
+    }
+    await _auth.sendPasswordResetEmail(email: email.trim());
+  }
+
   // Firebase hata kodunu Türkçeye çevir — FirebaseErrorMapper'a delege edildi
   static String errorMessage(String code) => FirebaseErrorMapper.map(code);
 }

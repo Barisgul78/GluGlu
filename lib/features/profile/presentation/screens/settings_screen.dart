@@ -1,11 +1,17 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../../../../core/constants/app_sizes.dart';
 import '../../../../../core/theme/app_colors.dart';
 import '../../../../../core/utils/snackbars.dart';
 import '../../../auth/data/services/auth_service.dart';
+import '../../../search/data/services/search_history_service.dart';
+import '../../data/services/profile_service.dart';
 import '../widgets/profile_ui.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -15,8 +21,129 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
+class _SettingsScreenState extends State<SettingsScreen>
+    with WidgetsBindingObserver {
   bool _isDeleting = false;
+  bool _emailVerified = false;
+  bool _sendingVerification = false;
+  bool _sendingReset = false;
+  bool _exporting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _emailVerified = AuthService.currentUser?.emailVerified ?? false;
+    _refreshEmailVerified();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // Kullanıcı doğrulama linkine mail uygulamasında tıklayıp dönünce hap güncellensin.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshEmailVerified();
+  }
+
+  // Durum tazeleme isteğe bağlı: hata olursa mevcut değer kalır.
+  Future<void> _refreshEmailVerified() async {
+    if (AuthService.isAnonymous) return;
+    try {
+      final verified = await AuthService.reloadAndCheckEmailVerified();
+      if (!mounted) return;
+      setState(() => _emailVerified = verified);
+    } catch (e) {
+      debugPrint('E-posta doğrulama durumu yenilenemedi: $e');
+    }
+  }
+
+  Future<void> _sendVerificationEmail() async {
+    if (_sendingVerification) return;
+    setState(() => _sendingVerification = true);
+    try {
+      await AuthService.sendEmailVerification();
+      if (!mounted) return;
+      showInfoSnackBar(
+          context, 'Doğrulama e-postası gönderildi. Gelen kutunu kontrol et.');
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      showErrorSnackBar(context, AuthService.errorMessage(e.code));
+    } catch (e) {
+      debugPrint('Doğrulama e-postası hatası: $e');
+      if (!mounted) return;
+      showErrorSnackBar(context, 'Bir hata oluştu. Lütfen tekrar deneyin.');
+    } finally {
+      if (mounted) setState(() => _sendingVerification = false);
+    }
+  }
+
+  Future<void> _sendPasswordReset() async {
+    if (_sendingReset) return;
+    final email = AuthService.currentUser?.email ?? '';
+    setState(() => _sendingReset = true);
+    try {
+      await AuthService.sendPasswordReset(email);
+      if (!mounted) return;
+      showInfoSnackBar(
+          context, 'Şifre sıfırlama bağlantısı e-postana gönderildi.');
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      showErrorSnackBar(context, AuthService.errorMessage(e.code));
+    } catch (e) {
+      debugPrint('Şifre sıfırlama hatası: $e');
+      if (!mounted) return;
+      showErrorSnackBar(context, 'Bir hata oluştu. Lütfen tekrar deneyin.');
+    } finally {
+      if (mounted) setState(() => _sendingReset = false);
+    }
+  }
+
+  Future<void> _clearRecentSearches() async {
+    try {
+      await SearchHistoryService.clear();
+      if (!mounted) return;
+      showInfoSnackBar(context, 'Arama geçmişi temizlendi.');
+    } catch (e) {
+      debugPrint('Arama geçmişi temizleme hatası: $e');
+      if (!mounted) return;
+      showErrorSnackBar(context, 'Arama geçmişi temizlenemedi.');
+    }
+  }
+
+  Future<void> _exportData() async {
+    final uid = AuthService.currentUserId;
+    if (uid == null || _exporting) return;
+    setState(() => _exporting = true);
+    try {
+      final json = await ProfileService.exportUserDataJson(uid);
+      final now = DateTime.now();
+      final date = '${now.year}-${now.month.toString().padLeft(2, '0')}-'
+          '${now.day.toString().padLeft(2, '0')}';
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [
+            XFile.fromData(
+              Uint8List.fromList(utf8.encode(json)),
+              mimeType: 'application/json',
+            ),
+          ],
+          // XFile.fromData'da ad yok sayılır; dosya adı buradan verilir.
+          fileNameOverrides: ['gluglu_verilerim_$date.json'],
+          subject: 'GluGlu verilerim',
+        ),
+      );
+    } catch (e) {
+      debugPrint('Veri dışa aktarma hatası: $e');
+      if (!mounted) return;
+      showErrorSnackBar(context, 'Veriler dışa aktarılamadı.');
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
 
   Future<void> _confirmAndDeleteAccount(BuildContext context) async {
     final confirmed = await showDialog<bool>(
@@ -83,9 +210,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final user = AuthService.currentUser;
     final isAnonymous = AuthService.isAnonymous;
-    final email = user?.email ?? '';
+    final email = AuthService.currentUser?.email ?? '';
 
     return Scaffold(
       backgroundColor: kBackground,
@@ -106,7 +232,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     _buildSecuritySection(
                       email: email,
                       isAnonymous: isAnonymous,
-                      emailVerified: user?.emailVerified ?? false,
                     ),
                     const SizedBox(height: AppSizes.lg),
                     const _SectionLabel('VERİ VE GEÇMİŞ'),
@@ -127,32 +252,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  // Satırların işlevi sonraki aşamada bağlanacak; şimdilik onTap yok.
   Widget _buildSecuritySection({
     required String email,
     required bool isAnonymous,
-    required bool emailVerified,
   }) {
+    final Widget? emailTrailing;
+    if (isAnonymous) {
+      emailTrailing = null;
+    } else if (_emailVerified) {
+      emailTrailing = const _VerifiedPill(verified: true);
+    } else if (_sendingVerification) {
+      emailTrailing = const _ActionSpinner();
+    } else {
+      emailTrailing = GestureDetector(
+        onTap: _sendVerificationEmail,
+        child: const _VerifiedPill(verified: false),
+      );
+    }
+
     return _SettingsCard(
       children: [
         _SettingsRow(
           title: email.isNotEmpty ? email : 'Misafir hesabı',
           subtitle: 'Kayıtlı e-posta adresi',
-          trailing: isAnonymous ? null : _VerifiedPill(verified: emailVerified),
+          trailing: emailTrailing,
         ),
-        const _SettingsRow(
-          title: 'Şifre Sıfırlama Bağlantısı Gönder',
-          subtitle: 'E-postana güvenli yenileme linki gelir',
-          trailing: _ActionText('Gönder →', color: kOnSurface),
-        ),
+        // Misafirin e-postası yok; şifre sıfırlama yalnızca üyede anlamlı.
+        if (!isAnonymous)
+          _SettingsRow(
+            title: 'Şifre Sıfırlama Bağlantısı Gönder',
+            subtitle: 'E-postana güvenli yenileme linki gelir',
+            onTap: _sendingReset ? null : _sendPasswordReset,
+            trailing: _sendingReset
+                ? const _ActionSpinner()
+                : const _ActionText('Gönder →', color: kOnSurface),
+          ),
       ],
     );
   }
 
   Widget _buildDataSection() {
-    return const _SettingsCard(
+    return _SettingsCard(
       children: [
-        _SettingsRow(
+        // AI sohbet geçmişini temizleme bu aşamada bilinçli olarak bağlı değil.
+        const _SettingsRow(
           title: 'GluGu AI Sohbet Geçmişini Temizle',
           subtitle: 'Kayıtlı asistan mesajlarını siler',
           trailing: _ActionText('Temizle', color: kSecondary),
@@ -160,16 +303,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _SettingsRow(
           title: 'Son Ürün Aramalarını Temizle',
           subtitle: 'Cihazdaki arama geçmişini sıfırlar',
-          trailing: _ActionText('Sıfırla', color: kSecondary),
+          onTap: _clearRecentSearches,
+          trailing: const _ActionText('Sıfırla', color: kSecondary),
         ),
         _SettingsRow(
           title: 'Verilerimi Dışa Aktar (JSON)',
           subtitle: 'Profil ve favori özetini paylaş / kaydet',
-          trailing: _ActionText(
-            'İndir',
-            color: kOnSurface,
-            icon: Icons.file_download_outlined,
-          ),
+          onTap: _exporting ? null : _exportData,
+          trailing: _exporting
+              ? const _ActionSpinner()
+              : const _ActionText(
+                  'İndir',
+                  color: kOnSurface,
+                  icon: Icons.file_download_outlined,
+                ),
         ),
       ],
     );
@@ -320,6 +467,7 @@ class _SettingsRow extends StatelessWidget {
     this.trailing,
     this.leadingIcon,
     this.leadingColor = kOnSurface,
+    this.onTap,
   });
 
   final String title;
@@ -327,55 +475,60 @@ class _SettingsRow extends StatelessWidget {
   final Widget? trailing;
   final IconData? leadingIcon;
   final Color leadingColor;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSizes.md,
-        vertical: AppSizes.space14,
-      ),
-      child: Row(
-        children: [
-          if (leadingIcon != null) ...[
-            Icon(leadingIcon, color: leadingColor, size: AppSizes.icon20),
-            const SizedBox(width: AppSizes.space12),
-          ],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.manrope(
-                    color: kOnSurface,
-                    fontWeight: FontWeight.bold,
-                    fontSize: AppSizes.fontMd,
-                  ),
-                ),
-                if (subtitle != null) ...[
-                  const SizedBox(height: AppSizes.space2),
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSizes.md,
+          vertical: AppSizes.space14,
+        ),
+        child: Row(
+          children: [
+            if (leadingIcon != null) ...[
+              Icon(leadingIcon, color: leadingColor, size: AppSizes.icon20),
+              const SizedBox(width: AppSizes.space12),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    subtitle!,
+                    title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.manrope(
-                      color: kOnSurfaceVariant,
-                      fontSize: AppSizes.fontSm,
-                      fontWeight: FontWeight.w600,
+                      color: kOnSurface,
+                      fontWeight: FontWeight.bold,
+                      fontSize: AppSizes.fontMd,
                     ),
                   ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: AppSizes.space2),
+                    Text(
+                      subtitle!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.manrope(
+                        color: kOnSurfaceVariant,
+                        fontSize: AppSizes.fontSm,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-          if (trailing != null) ...[
-            const SizedBox(width: AppSizes.sm),
-            trailing!,
+            if (trailing != null) ...[
+              const SizedBox(width: AppSizes.sm),
+              trailing!,
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -428,7 +581,7 @@ class _VerifiedPill extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppSizes.radiusFull),
       ),
       child: Text(
-        verified ? 'Doğrulandı' : 'Doğrulanmadı',
+        verified ? 'Doğrulandı' : 'Doğrula →',
         style: GoogleFonts.manrope(
           color: verified ? kPrimary : kOnErrorContainer,
           fontSize: AppSizes.fontSm,
@@ -437,6 +590,18 @@ class _VerifiedPill extends StatelessWidget {
       ),
     );
   }
+}
+
+// Satır içi eylem beklerken gösterilen küçük yükleme göstergesi.
+class _ActionSpinner extends StatelessWidget {
+  const _ActionSpinner();
+
+  @override
+  Widget build(BuildContext context) => const SizedBox(
+        width: 18,
+        height: 18,
+        child: CircularProgressIndicator(strokeWidth: 2, color: kPrimary),
+      );
 }
 
 class _VersionAndChevron extends StatelessWidget {

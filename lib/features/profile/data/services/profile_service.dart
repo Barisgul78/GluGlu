@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../../core/constants/app_constants.dart';
 
@@ -17,6 +18,28 @@ class ProfileService {
         {'tani_tarihi': Timestamp.fromDate(date)},
         SetOptions(merge: true),
       );
+
+  // Kullanıcının kendi verisinin (profil + favoriler) JSON dökümü.
+  // Timestamp jsonEncode ile serileştirilemez, ISO-8601 metne çevrilir.
+  static Future<String> exportUserDataJson(String userId) async {
+    final results = await Future.wait([
+      _users.doc(userId).get(),
+      FirebaseFirestore.instance.collection(kFavorilerCollection).doc(userId).get(),
+    ]);
+    final data = {
+      'disa_aktarma_tarihi': DateTime.now().toIso8601String(),
+      'profil': results[0].data() ?? {},
+      'favoriler': results[1].data() ?? {},
+    };
+    return const JsonEncoder.withIndent('  ').convert(
+      jsonDecode(jsonEncode(data, toEncodable: _encodeValue)),
+    );
+  }
+
+  static Object? _encodeValue(Object? value) {
+    if (value is Timestamp) return value.toDate().toIso8601String();
+    return value.toString();
+  }
 
   // İletişim/konum alanları opsiyonel: null verilen alan dokümandan silinir.
   static Future<void> updateContact(

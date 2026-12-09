@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../data/models/product.dart';
+import '../../data/services/search_history_service.dart';
 import '../../data/services/search_service.dart';
 import '../../../auth/data/services/auth_service.dart';
 import '../../../favorites/data/services/favorites_service.dart';
@@ -57,6 +58,7 @@ class _SearchScreenState extends State<SearchScreen> {
     _popularProductsFuture = SearchService.fetchFeatured();
     _loadCategories();
     _loadRecentSearches();
+    SearchHistoryService.clearedTick.addListener(_onHistoryCleared);
     _listenFavorites();
     if (widget.initialQuery != null && widget.initialQuery!.isNotEmpty) {
       _searchController.text = widget.initialQuery!;
@@ -182,6 +184,7 @@ class _SearchScreenState extends State<SearchScreen> {
     _scrollController.dispose();
     _debounce?.cancel();
     _favoritesSub?.cancel();
+    SearchHistoryService.clearedTick.removeListener(_onHistoryCleared);
     super.dispose();
   }
 
@@ -224,11 +227,16 @@ class _SearchScreenState extends State<SearchScreen> {
     }
   }
 
+  // Ayarlar'dan temizlendiğinde bellekteki liste de boşalsın (yoksa bir sonraki aramada geri yazılır).
+  void _onHistoryCleared() {
+    if (mounted) setState(() => recentSearches.clear());
+  }
+
   Future<void> _loadRecentSearches() async {
     final prefs = await SharedPreferences.getInstance();
     if (mounted) {
       setState(() {
-        recentSearches = prefs.getStringList('recentSearches') ?? [];
+        recentSearches = prefs.getStringList(kRecentSearchesKey) ?? [];
       });
     }
   }
@@ -240,7 +248,7 @@ class _SearchScreenState extends State<SearchScreen> {
       recentSearches.insert(0, productName);
       if (recentSearches.length > 5) recentSearches.removeLast();
     });
-    await prefs.setStringList('recentSearches', recentSearches);
+    await prefs.setStringList(kRecentSearchesKey, recentSearches);
   }
 
   void _onSearchSubmitted(String value) {
@@ -251,9 +259,7 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Future<void> _clearSearches() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('recentSearches');
-    setState(() => recentSearches.clear());
+    await SearchHistoryService.clear();
   }
 
   @override
