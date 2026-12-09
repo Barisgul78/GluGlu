@@ -12,6 +12,7 @@ import '../../../../../core/utils/snackbars.dart';
 import '../../../auth/data/services/auth_service.dart';
 import '../../../search/data/services/search_history_service.dart';
 import '../../data/services/profile_service.dart';
+import '../widgets/feedback_sheet.dart';
 import '../widgets/profile_ui.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -323,25 +324,26 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Widget _buildSupportSection() {
-    return const _SettingsCard(
+    return _SettingsCard(
       children: [
         _SettingsRow(
           leadingIcon: Icons.mark_email_unread_outlined,
           title: 'Ürün Öner / Geri Bildirim Gönder',
-          trailing: _Chevron(),
+          onTap: () => showFeedbackSheet(context),
+          trailing: const _Chevron(),
         ),
-        _SettingsRow(
+        const _SettingsRow(
           leadingIcon: Icons.favorite,
           leadingColor: kPrimary,
           title: "GluGlu'yu Arkadaşına Öner",
           trailing: _Chevron(),
         ),
-        _SettingsRow(
+        const _SettingsRow(
           leadingIcon: Icons.lock_outline,
           title: 'Gizlilik Politikası & Tıbbi Uyarı',
           trailing: _Chevron(),
         ),
-        _SettingsRow(
+        const _SettingsRow(
           leadingIcon: Icons.description_outlined,
           title: 'Kullanım Koşulları',
           trailing: _VersionAndChevron(),

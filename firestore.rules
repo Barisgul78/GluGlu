@@ -45,6 +45,23 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Uygulama içi geri bildirim; istemci yalnızca oluşturabilir, okuma konsoldan yapılır
+    match /geri_bildirimler/{id} {
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['uid', 'tur', 'mesaj', 'marka', 'urun_adi', 'iletisim', 'uygulama_surumu', 'olusturma_tarihi'])
+        && request.resource.data.keys().hasAll(['uid', 'tur', 'mesaj', 'olusturma_tarihi'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.tur in ['Ürün önerisi', 'Hata bildirimi', 'Diğer']
+        && request.resource.data.mesaj is string
+        && request.resource.data.mesaj.size() >= 10
+        && request.resource.data.mesaj.size() <= 1000
+        && request.resource.data.get('marka', '').size() <= 60
+        && request.resource.data.get('urun_adi', '').size() <= 80
+        && request.resource.data.get('iletisim', '').size() <= 120
+        && request.resource.data.olusturma_tarihi == request.time;
+      allow read, update, delete: if false;
+    }
+
     // Rehber bilgi kartları; içerik konsol/seed scriptiyle girilir, client yazamaz
     match /rehber_bilgileri/{bilgiId} {
       allow read: if true;
