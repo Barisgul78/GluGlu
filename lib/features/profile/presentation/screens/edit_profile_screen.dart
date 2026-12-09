@@ -1,17 +1,32 @@
-import 'package:firebase_auth/firebase_auth.dart';
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../../core/constants/app_sizes.dart';
 import '../../../../../core/theme/app_colors.dart';
+import '../../../../../core/utils/date_utils.dart' as du;
 import '../../../../../core/utils/snackbars.dart';
 import '../../../../../core/utils/string_utils.dart';
 import '../../../../../core/utils/validators.dart';
 import '../../../../../core/widgets/custom_button.dart';
 import '../../../auth/data/services/auth_service.dart';
+import '../../data/profile_options.dart';
 import '../../data/services/profile_service.dart';
 import '../widgets/city_picker_sheet.dart';
+import '../widgets/diagnosis_date_picker.dart';
 import '../widgets/profile_ui.dart';
+
+enum _UsernameStatus {
+  idle,
+  unchanged,
+  checking,
+  available,
+  taken,
+  invalid,
+  error
+}
 
 class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({super.key});
@@ -24,22 +39,26 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   final _adCtrl = TextEditingController();
   final _soyadCtrl = TextEditingController();
   final _kullaniciAdiCtrl = TextEditingController();
-  final _telefonCtrl = TextEditingController();
-  final _emailCtrl = TextEditingController();
+  final _digerCtrl = TextEditingController();
 
   String _currentUsername = '';
   String? _sehir;
+  String _avatarId = kAvatarThemes.first.id;
+  String? _dietReason;
+  DateTime? _diagnosisDate;
+  // Seçici/Temizle kullanılmadıysa tani_tarihi'ne dokunulmaz.
+  bool _diagnosisTouched = false;
   bool _loading = true;
   bool _saving = false;
-  bool _emailVerified = false;
-  bool _sendingVerification = false;
-  bool _checkingVerification = false;
+
+  // Debounce'lu kullanıcı adı kontrolü: search_screen'deki desenle aynı (Timer + istek no).
+  Timer? _usernameTimer;
+  int _usernameCheckId = 0;
+  _UsernameStatus _usernameStatus = _UsernameStatus.idle;
 
   @override
   void initState() {
     super.initState();
-    _emailVerified = AuthService.currentUser?.emailVerified ?? false;
-    _emailCtrl.text = AuthService.currentUser?.email ?? '';
     _loadProfile();
   }
 
@@ -50,14 +69,25 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       final data = doc.data();
       final username = data?['kullaniciAdi'] as String? ?? '';
       final sehir = data?['sehir'] as String?;
+      final tani = data?['tani_tarihi'];
+      final avatar = data?['avatar_tema'] as String?;
+      final diet = data?['beslenme_nedeni'] as String?;
       if (mounted) {
         setState(() {
           _adCtrl.text = data?['ad'] as String? ?? '';
           _soyadCtrl.text = data?['soyad'] as String? ?? '';
-          _telefonCtrl.text = data?['telefon'] as String? ?? '';
           _sehir = (sehir == null || sehir.isEmpty) ? null : sehir;
+          _diagnosisDate = tani is Timestamp ? tani.toDate() : null;
+          _avatarId = kAvatarThemes.any((t) => t.id == avatar)
+              ? avatar!
+              : kAvatarThemes.first.id;
+          _dietReason = kDietReasons.contains(diet) ? diet : null;
+          _digerCtrl.text = data?['beslenme_nedeni_diger'] as String? ?? '';
           _currentUsername = username;
           _kullaniciAdiCtrl.text = username;
+          _usernameStatus = username.isNotEmpty
+              ? _UsernameStatus.unchanged
+              : _UsernameStatus.idle;
           _loading = false;
         });
       }
@@ -68,50 +98,57 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   @override
   void dispose() {
+    _usernameTimer?.cancel();
     _adCtrl.dispose();
     _soyadCtrl.dispose();
     _kullaniciAdiCtrl.dispose();
-    _telefonCtrl.dispose();
-    _emailCtrl.dispose();
+    _digerCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _sendVerificationEmail() async {
-    setState(() => _sendingVerification = true);
-    try {
-      await AuthService.sendEmailVerification();
-      if (!mounted) return;
-      showInfoSnackBar(context, 'Doğrulama e-postası gönderildi, gelen kutunu kontrol et.');
-    } on FirebaseAuthException catch (e) {
-      if (!mounted) return;
-      showErrorSnackBar(context, AuthService.errorMessage(e.code));
-    } catch (_) {
-      if (!mounted) return;
-      showErrorSnackBar(context, 'Bir hata oluştu. Lütfen tekrar deneyin.');
-    } finally {
-      if (mounted) setState(() => _sendingVerification = false);
-    }
-  }
+  void _onUsernameChanged(String raw) {
+    _usernameTimer?.cancel();
+    final name = raw.trim().toLowerCase();
+    final checkId = ++_usernameCheckId;
 
-  Future<void> _refreshVerificationStatus() async {
-    setState(() => _checkingVerification = true);
-    try {
-      final verified = await AuthService.reloadAndCheckEmailVerified();
-      if (!mounted) return;
-      setState(() => _emailVerified = verified);
-      showInfoSnackBar(
-        context,
-        verified ? 'E-postan doğrulanmış! 🎉' : 'Henüz doğrulanmamış görünüyor.',
-      );
-    } finally {
-      if (mounted) setState(() => _checkingVerification = false);
+    if (name.isNotEmpty && name == _currentUsername) {
+      setState(() => _usernameStatus = _UsernameStatus.unchanged);
+      return;
     }
+    if (Validators.username(name) != null) {
+      setState(() => _usernameStatus = _UsernameStatus.invalid);
+      return;
+    }
+    setState(() => _usernameStatus = _UsernameStatus.checking);
+    _usernameTimer = Timer(const Duration(milliseconds: 500), () async {
+      try {
+        final taken = await AuthService.isUsernameTaken(name);
+        // Daha yeni bir yazıma ait değilse sonucu kullan.
+        if (!mounted || checkId != _usernameCheckId) return;
+        setState(() => _usernameStatus =
+            taken ? _UsernameStatus.taken : _UsernameStatus.available);
+      } catch (e) {
+        debugPrint('Kullanıcı adı kontrolü hatası: $e');
+        if (!mounted || checkId != _usernameCheckId) return;
+        setState(() => _usernameStatus = _UsernameStatus.error);
+      }
+    });
   }
 
   Future<void> _pickCity() async {
     final city = await showCityPickerSheet(context, selected: _sehir);
     if (!mounted || city == null) return;
     setState(() => _sehir = city);
+  }
+
+  Future<void> _pickDiagnosisDate() async {
+    final date =
+        await showDiagnosisDatePicker(context, initialDate: _diagnosisDate);
+    if (!mounted || date == null) return;
+    setState(() {
+      _diagnosisDate = date;
+      _diagnosisTouched = true;
+    });
   }
 
   Future<void> _save() async {
@@ -127,9 +164,13 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       showErrorSnackBar(context, usernameError);
       return;
     }
-    final phoneError = Validators.phone(_telefonCtrl.text);
-    if (phoneError != null) {
-      showErrorSnackBar(context, phoneError);
+    if (_usernameStatus == _UsernameStatus.taken) {
+      showErrorSnackBar(context, 'Bu kullanıcı adı zaten alınmış.');
+      return;
+    }
+    final diger = _digerCtrl.text.trim();
+    if (_dietReason == kDietReasonOther && diger.isEmpty) {
+      showErrorSnackBar(context, 'Lütfen beslenme nedenini yaz.');
       return;
     }
 
@@ -141,12 +182,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         currentUsername: _currentUsername,
         newUsername: kullaniciAdi,
       );
+      // Sonraki yazma patlarsa tekrar denemede kendi adı "alınmış" sayılmasın.
+      _currentUsername = kullaniciAdi;
       final uid = AuthService.currentUserId;
       if (uid != null) {
-        await ProfileService.updateContact(
+        await ProfileService.updateProfilePrefs(
           uid,
-          telefon: Validators.normalizePhone(_telefonCtrl.text),
+          avatarTema: _avatarId,
           sehir: _sehir,
+          beslenmeNedeni: _dietReason,
+          beslenmeNedeniDiger: _dietReason == kDietReasonOther ? diger : null,
+          taniTarihi: _diagnosisDate,
+          taniTarihiDegisti: _diagnosisTouched,
         );
       }
       if (!mounted) return;
@@ -166,8 +213,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final user = AuthService.currentUser;
-
     return Scaffold(
       backgroundColor: kBackground,
       body: SafeArea(
@@ -175,78 +220,26 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             ? const Center(child: CircularProgressIndicator(color: kPrimary))
             : Column(
                 children: [
-                  _buildHeader(context),
+                  const ProfileHeader(title: 'Profili Düzenle'),
                   Expanded(
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.symmetric(
                         horizontal: AppSizes.screenPaddingH,
+                        vertical: AppSizes.sm,
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _buildAvatar(user),
-                          _sectionHeading('Kişisel bilgiler'),
-                          _card(
-                            child: Column(
-                              children: [
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Expanded(
-                                      child: _LabeledField(
-                                        label: 'Ad',
-                                        controller: _adCtrl,
-                                      ),
-                                    ),
-                                    const SizedBox(width: AppSizes.sm + 4),
-                                    Expanded(
-                                      child: _LabeledField(
-                                        label: 'Soyad',
-                                        controller: _soyadCtrl,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: AppSizes.md),
-                                _LabeledField(
-                                  label: 'Kullanıcı adı',
-                                  controller: _kullaniciAdiCtrl,
-                                  icon: Icons.alternate_email,
-                                ),
-                              ],
-                            ),
-                          ),
+                          _buildAvatarCard(),
                           const SizedBox(height: AppSizes.lg),
-                          _sectionHeading('İletişim bilgileri'),
-                          _card(child: _buildEmailBlock()),
-                          const SizedBox(height: AppSizes.sm + 4),
-                          _card(
-                            child: _LabeledField(
-                              label: 'Telefon',
-                              controller: _telefonCtrl,
-                              icon: Icons.phone_outlined,
-                              hint: 'Telefon numarası ekle',
-                              keyboardType: TextInputType.phone,
-                              trailing: const _OptionalLabel(),
-                            ),
-                          ),
+                          sectionHeading('Kişisel Bilgiler'),
+                          _buildPersonalCard(),
                           const SizedBox(height: AppSizes.lg),
-                          _sectionHeading('Konum'),
-                          _card(
-                            child: _LabeledSelect(
-                              label: 'Şehir',
-                              icon: Icons.location_on_outlined,
-                              value: _sehir,
-                              hint: 'Şehir seç',
-                              trailing: const _OptionalLabel(),
-                              onTap: _pickCity,
-                            ),
-                          ),
-                          const SizedBox(height: AppSizes.lg),
-                          _buildPasswordCard(),
+                          sectionHeading('Glutensiz Profilim'),
+                          _buildGlutenCard(),
                           const SizedBox(height: AppSizes.lg),
                           AppButton(
-                            label: 'Değişiklikleri kaydet',
+                            label: 'Değişiklikleri Kaydet',
                             icon: Icons.check,
                             loading: _saving,
                             borderRadius: AppSizes.radiusLg,
@@ -263,20 +256,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     );
   }
 
-  Widget _sectionHeading(String title) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSizes.sm + 4),
-      child: Text(
-        title,
-        style: GoogleFonts.manrope(
-          color: kOnSurface,
-          fontWeight: FontWeight.bold,
-          fontSize: 20,
-        ),
-      ),
-    );
-  }
-
   Widget _card({required Widget child}) {
     return Container(
       width: double.infinity,
@@ -286,270 +265,306 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     );
   }
 
-  Widget _buildEmailBlock() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _LabeledField(
-          label: 'E-posta',
-          controller: _emailCtrl,
-          icon: Icons.mail_outline,
-          readOnly: true,
-          trailing: _StatusPill(verified: _emailVerified),
-        ),
-        if (!_emailVerified) ...[
-          const SizedBox(height: AppSizes.sm + 4),
-          Row(
-            children: [
-              Expanded(
-                child: _VerificationButton(
-                  loading: _sendingVerification,
-                  label: 'Doğrulama maili gönder',
-                  icon: Icons.send_outlined,
-                  onPressed: _sendVerificationEmail,
+  Widget _buildAvatarCard() {
+    final name = AuthService.currentUser?.displayName;
+    return _card(
+      child: Column(
+        children: [
+          Container(
+            width: 72,
+            height: 72,
+            decoration: BoxDecoration(
+              color: avatarColorFor(_avatarId),
+              shape: BoxShape.circle,
+            ),
+            child: Center(
+              child: Text(
+                initials(name),
+                style: GoogleFonts.manrope(
+                  color: Colors.white,
+                  fontSize: AppSizes.fontXxl,
+                  fontWeight: FontWeight.bold,
                 ),
               ),
-              const SizedBox(width: AppSizes.sm),
-              TextButton.icon(
-                onPressed: _checkingVerification ? null : _refreshVerificationStatus,
-                icon: _checkingVerification
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: kOnSurfaceVariant,
-                        ),
-                      )
-                    : const Icon(Icons.refresh, size: AppSizes.iconSm, color: kOnSurface),
-                label: Text(
-                  'Yenile',
-                  style: GoogleFonts.manrope(
-                    color: kOnSurface,
-                    fontWeight: FontWeight.w700,
-                    fontSize: AppSizes.font13,
+            ),
+          ),
+          const SizedBox(height: AppSizes.space14),
+          Text(
+            'Avatar Teması Seç (İzin veya depolama gerektirmez)',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.manrope(
+              color: kOnSurfaceVariant,
+              fontSize: AppSizes.fontSm,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: AppSizes.space12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (final theme in kAvatarThemes)
+                GestureDetector(
+                  onTap: () => setState(() => _avatarId = theme.id),
+                  child: Container(
+                    width: 38,
+                    height: 38,
+                    margin: const EdgeInsets.symmetric(horizontal: AppSizes.xs),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: theme.id == _avatarId
+                            ? kOnSurface
+                            : Colors.transparent,
+                        width: 2,
+                      ),
+                    ),
+                    child: Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: theme.color,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         ],
-      ],
-    );
-  }
-
-  Widget _buildPasswordCard() {
-    return GestureDetector(
-      onTap: () => showInfoSnackBar(context, 'Yakında'),
-      child: Container(
-        padding: const EdgeInsets.all(AppSizes.md),
-        decoration: cardDecoration(radius: AppSizes.radiusXl - 4),
-        child: Row(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: kPastelOrange,
-                borderRadius: BorderRadius.circular(AppSizes.radiusMd),
-              ),
-              child: const Icon(Icons.lock_outline, color: kSecondary, size: AppSizes.icon22),
-            ),
-            const SizedBox(width: AppSizes.sm + 4),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Şifre değiştir',
-                    style: GoogleFonts.manrope(
-                      color: kOnSurface,
-                      fontWeight: FontWeight.bold,
-                      fontSize: AppSizes.font15,
-                    ),
-                  ),
-                  const SizedBox(height: AppSizes.space2),
-                  Text(
-                    'Hesap güvenliğini güncelle',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.manrope(
-                      color: kOnSurfaceVariant,
-                      fontSize: AppSizes.fontSm,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Icon(Icons.chevron_right, color: kOnSurfaceVariant, size: AppSizes.icon22),
-          ],
-        ),
       ),
     );
   }
 
-  Widget _buildHeader(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSizes.screenPaddingH,
-        AppSizes.sm + AppSizes.xs,
-        AppSizes.screenPaddingH,
-        AppSizes.sm,
-      ),
-      child: Row(
-        children: [
-          GestureDetector(
-            onTap: () => context.pop(),
-            child: Container(
-              width: 48,
-              height: 48,
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.arrow_back, color: kOnSurface, size: AppSizes.icon22),
-            ),
-          ),
-          const SizedBox(width: AppSizes.md),
-          Expanded(
-            child: Text(
-              'Profili düzenle',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+  Widget _buildUsernameField() {
+    final status = _usernameStatus;
+    final ok = status == _UsernameStatus.unchanged ||
+        status == _UsernameStatus.available;
+    final bad =
+        status == _UsernameStatus.taken || status == _UsernameStatus.invalid;
+
+    String? label;
+    if (ok) {
+      label = '✓ Kullanılabilir';
+    } else if (status == _UsernameStatus.taken) {
+      label = '✗ Alınmış';
+    } else if (status == _UsernameStatus.invalid) {
+      label = 'Geçersiz biçim';
+    } else if (status == _UsernameStatus.checking) {
+      label = 'Kontrol ediliyor…';
+    } else if (status == _UsernameStatus.error) {
+      label = 'Kontrol edilemedi';
+    }
+
+    Widget? suffix;
+    if (status == _UsernameStatus.checking) {
+      suffix = const SizedBox(
+        width: 14,
+        height: 14,
+        child: CircularProgressIndicator(strokeWidth: 2, color: kPrimary),
+      );
+    } else if (ok || status == _UsernameStatus.taken) {
+      suffix = Icon(
+        Icons.circle,
+        color: ok ? kBadgeSuccess : kError,
+        size: AppSizes.sm,
+      );
+    }
+
+    return _LabeledField(
+      label: 'Kullanıcı Adı (a-z, 0-9, _)',
+      controller: _kullaniciAdiCtrl,
+      icon: Icons.alternate_email,
+      onChanged: _onUsernameChanged,
+      suffix: suffix,
+      labelTrailing: label == null
+          ? null
+          : Text(
+              label,
               style: GoogleFonts.manrope(
-                color: kOnSurface,
-                fontWeight: FontWeight.bold,
-                fontSize: AppSizes.fontXxl,
+                color: ok ? kBadgeSuccess : (bad ? kError : kOnSurfaceVariant),
+                fontSize: AppSizes.font13,
+                fontWeight: FontWeight.w800,
               ),
             ),
+    );
+  }
+
+  Widget _buildPersonalCard() {
+    return _card(
+      child: Column(
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _LabeledField(label: 'Ad', controller: _adCtrl),
+              ),
+              const SizedBox(width: AppSizes.sm + 4),
+              Expanded(
+                child: _LabeledField(label: 'Soyad', controller: _soyadCtrl),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSizes.md),
+          _buildUsernameField(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGlutenCard() {
+    return _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _FieldLabel(label: 'Glutensiz Beslenme Nedenim'),
+          const SizedBox(height: AppSizes.sm),
+          for (var i = 0; i < kDietReasons.length; i += 2) ...[
+            if (i > 0) const SizedBox(height: AppSizes.sm + 2),
+            Row(
+              children: [
+                Expanded(child: _buildDietChip(kDietReasons[i])),
+                const SizedBox(width: AppSizes.sm + 2),
+                Expanded(
+                  child: i + 1 < kDietReasons.length
+                      ? _buildDietChip(kDietReasons[i + 1])
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ),
+          ],
+          if (_dietReason == kDietReasonOther) ...[
+            const SizedBox(height: AppSizes.sm + 2),
+            _FieldBox(
+              child: TextField(
+                controller: _digerCtrl,
+                maxLines: 1,
+                maxLength: kDietReasonOtherMaxLength,
+                textCapitalization: TextCapitalization.sentences,
+                style: GoogleFonts.manrope(
+                  color: kOnSurface,
+                  fontWeight: FontWeight.w700,
+                  fontSize: AppSizes.fontMd + 1,
+                ),
+                decoration: InputDecoration(
+                  isDense: true,
+                  counterText: '',
+                  hintText: 'Nedenini yaz',
+                  hintStyle: GoogleFonts.manrope(
+                    color: kOnSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                    fontSize: AppSizes.fontMd + 1,
+                  ),
+                  border: InputBorder.none,
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: AppSizes.md),
+          _LabeledSelect(
+            label: 'Tanı / Başlangıç Tarihi',
+            icon: Icons.calendar_month_outlined,
+            value: _diagnosisDate == null
+                ? null
+                : du.formatMonthYear(_diagnosisDate!),
+            hint: 'Tarih seç',
+            labelTrailing: _LinkText(
+              'Temizle',
+              onTap: () => setState(() {
+                _diagnosisDate = null;
+                _diagnosisTouched = true;
+              }),
+            ),
+            onTap: _pickDiagnosisDate,
+          ),
+          const SizedBox(height: AppSizes.md),
+          _LabeledSelect(
+            label: 'Şehir (İsteğe bağlı · Mekan filtresi için)',
+            icon: Icons.location_on_outlined,
+            value: _sehir,
+            hint: 'Şehir seç',
+            labelTrailing: _LinkText(
+              'Seçimi Kaldır',
+              onTap: () => setState(() => _sehir = null),
+            ),
+            onTap: _pickCity,
           ),
         ],
       ),
     );
   }
 
-  Widget _buildAvatar(User? user) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSizes.md),
-      child: Center(
-        child: Column(
-          children: [
-            Stack(
-              children: [
-                Container(
-                  width: 72,
-                  height: 72,
-                  decoration: const BoxDecoration(
-                    color: kPrimary,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Center(
-                    child: Text(
-                      initials(user?.displayName),
-                      style: GoogleFonts.manrope(
-                        color: Colors.white,
-                        fontSize: AppSizes.fontXxl,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  bottom: 0,
-                  right: 0,
-                  child: GestureDetector(
-                    onTap: () => showInfoSnackBar(context, 'Yakında'),
-                    child: Container(
-                      width: 26,
-                      height: 26,
-                      decoration: BoxDecoration(
-                        color: kPrimary,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: kBackground, width: 2),
-                      ),
-                      child: const Icon(Icons.camera_alt,
-                          color: Colors.white, size: 13),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSizes.sm + 4),
-            GestureDetector(
-              onTap: () => showInfoSnackBar(context, 'Yakında'),
-              child: Text(
-                'Fotoğrafı değiştir',
-                style: GoogleFonts.manrope(
-                  color: kPrimary,
-                  fontWeight: FontWeight.w700,
-                  fontSize: AppSizes.fontMd,
-                ),
-              ),
-            ),
-            const SizedBox(height: AppSizes.space2),
-            Text(
-              'JPG veya PNG · En fazla 5 MB',
-              style: GoogleFonts.manrope(
-                color: kOnSurfaceVariant,
-                fontSize: AppSizes.fontSm,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
+  Widget _buildDietChip(String label) {
+    final selected = _dietReason == label;
+    return GestureDetector(
+      onTap: () => setState(() => _dietReason = selected ? null : label),
+      child: Container(
+        height: 46,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: AppSizes.sm),
+        decoration: BoxDecoration(
+          color: selected ? kPrimaryFixed : kPastelGray,
+          borderRadius: BorderRadius.circular(AppSizes.radiusMd),
+          border: Border.all(
+            color: selected ? kPrimary : Colors.transparent,
+          ),
+        ),
+        child: Text(
+          selected ? '✓ $label' : label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.manrope(
+            color: selected ? kPrimary : kOnSurface,
+            fontSize: AppSizes.font13,
+            fontWeight: FontWeight.w800,
+          ),
         ),
       ),
     );
   }
 }
 
-// Kart içi alan: üstte etiket (+ opsiyonel sağ yazı/pill), altında dolgulu input kutusu.
+// Kart içi alan: üstte etiket (+ opsiyonel sağ eleman), altında dolgulu input kutusu.
 class _LabeledField extends StatelessWidget {
   const _LabeledField({
     required this.label,
     required this.controller,
     this.icon,
-    this.hint,
-    this.readOnly = false,
-    this.keyboardType,
-    this.trailing,
+    this.labelTrailing,
+    this.suffix,
+    this.onChanged,
   });
 
   final String label;
   final TextEditingController controller;
   final IconData? icon;
-  final String? hint;
-  final bool readOnly;
-  final TextInputType? keyboardType;
-  final Widget? trailing;
+  final Widget? labelTrailing;
+  final Widget? suffix;
+  final ValueChanged<String>? onChanged;
 
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _FieldLabel(label: label, trailing: trailing),
+        _FieldLabel(label: label, trailing: labelTrailing),
         const SizedBox(height: AppSizes.sm),
         _FieldBox(
           icon: icon,
+          suffix: suffix,
           child: TextField(
             controller: controller,
-            readOnly: readOnly,
-            keyboardType: keyboardType,
+            onChanged: onChanged,
             maxLines: 1,
             style: GoogleFonts.manrope(
-              color: readOnly ? kOnSurfaceVariant : kOnSurface,
-              fontWeight: FontWeight.w600,
+              color: kOnSurface,
+              fontWeight: FontWeight.w700,
               fontSize: AppSizes.fontMd + 1,
             ),
-            decoration: InputDecoration(
+            decoration: const InputDecoration(
               isDense: true,
-              hintText: hint,
-              hintStyle: GoogleFonts.manrope(
-                color: kOnSurfaceVariant,
-                fontWeight: FontWeight.w600,
-                fontSize: AppSizes.fontMd + 1,
-              ),
               border: InputBorder.none,
               contentPadding: EdgeInsets.zero,
             ),
@@ -568,14 +583,14 @@ class _LabeledSelect extends StatelessWidget {
     required this.hint,
     required this.onTap,
     this.value,
-    this.trailing,
+    this.labelTrailing,
   });
 
   final String label;
   final IconData icon;
   final String hint;
   final String? value;
-  final Widget? trailing;
+  final Widget? labelTrailing;
   final VoidCallback onTap;
 
   @override
@@ -584,20 +599,20 @@ class _LabeledSelect extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _FieldLabel(label: label, trailing: trailing),
+        _FieldLabel(label: label, trailing: labelTrailing),
         const SizedBox(height: AppSizes.sm),
         _FieldBox(
           icon: icon,
           onTap: onTap,
-          suffix: const Icon(Icons.keyboard_arrow_down,
-              color: kOnSurfaceVariant, size: AppSizes.icon20),
+          suffix: const Icon(Icons.arrow_drop_down,
+              color: kOnSurfaceVariant, size: AppSizes.iconMd),
           child: Text(
             value ?? hint,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: GoogleFonts.manrope(
               color: hasValue ? kOnSurface : kOnSurfaceVariant,
-              fontWeight: hasValue ? FontWeight.w600 : FontWeight.w600,
+              fontWeight: FontWeight.w700,
               fontSize: AppSizes.fontMd + 1,
             ),
           ),
@@ -616,20 +631,24 @@ class _FieldLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
           child: Text(
             label,
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: GoogleFonts.manrope(
               color: kOnSurfaceVariant,
-              fontSize: AppSizes.fontSm,
+              fontSize: AppSizes.font13,
               fontWeight: FontWeight.w600,
             ),
           ),
         ),
-        if (trailing != null) trailing!,
+        if (trailing != null) ...[
+          const SizedBox(width: AppSizes.sm),
+          trailing!,
+        ],
       ],
     );
   }
@@ -651,7 +670,10 @@ class _FieldBox extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       child: Container(
         constraints: const BoxConstraints(minHeight: 48),
-        padding: const EdgeInsets.symmetric(horizontal: AppSizes.space14, vertical: AppSizes.sm + 4),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSizes.space14,
+          vertical: AppSizes.sm + 4,
+        ),
         decoration: BoxDecoration(
           color: kPastelGray,
           borderRadius: BorderRadius.circular(AppSizes.radiusMd),
@@ -663,7 +685,10 @@ class _FieldBox extends StatelessWidget {
               const SizedBox(width: AppSizes.sm + 4),
             ],
             Expanded(child: child),
-            if (suffix != null) ...[const SizedBox(width: AppSizes.sm), suffix!],
+            if (suffix != null) ...[
+              const SizedBox(width: AppSizes.sm),
+              suffix!
+            ],
           ],
         ),
       ),
@@ -671,99 +696,27 @@ class _FieldBox extends StatelessWidget {
   }
 }
 
-class _OptionalLabel extends StatelessWidget {
-  const _OptionalLabel();
+// Etiketin sağındaki altı çizili eylem bağlantısı ("Temizle", "Seçimi Kaldır").
+class _LinkText extends StatelessWidget {
+  const _LinkText(this.text, {required this.onTap});
+
+  final String text;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      'İsteğe bağlı',
-      style: GoogleFonts.manrope(
-        color: kOnSurfaceVariant,
-        fontSize: AppSizes.fontSm,
-        fontWeight: FontWeight.w600,
-      ),
-    );
-  }
-}
-
-class _StatusPill extends StatelessWidget {
-  const _StatusPill({required this.verified});
-
-  final bool verified;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: AppSizes.space10, vertical: AppSizes.xs),
-      decoration: BoxDecoration(
-        color: verified ? kPrimaryFixed : kErrorContainer,
-        borderRadius: BorderRadius.circular(AppSizes.radiusFull),
-      ),
+    return GestureDetector(
+      onTap: onTap,
       child: Text(
-        verified ? 'Doğrulandı' : 'Doğrulanmadı',
+        text,
+        textAlign: TextAlign.center,
         style: GoogleFonts.manrope(
-          color: verified ? kPrimary : kOnErrorContainer,
-          fontSize: AppSizes.fontSm - 1,
-          fontWeight: FontWeight.w700,
+          color: kSecondary,
+          fontSize: AppSizes.font13,
+          fontWeight: FontWeight.w800,
+          decoration: TextDecoration.underline,
+          decorationColor: kSecondary,
         ),
-      ),
-    );
-  }
-}
-
-// "Doğrulama maili gönder" — açık yeşil dolgulu, loading'de spinner gösterir.
-class _VerificationButton extends StatelessWidget {
-  const _VerificationButton({
-    required this.loading,
-    required this.label,
-    required this.icon,
-    required this.onPressed,
-  });
-
-  final bool loading;
-  final String label;
-  final IconData icon;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 44,
-      child: TextButton(
-        onPressed: loading ? null : onPressed,
-        style: TextButton.styleFrom(
-          backgroundColor: kPrimaryFixed,
-          padding: const EdgeInsets.symmetric(horizontal: AppSizes.sm + 4),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppSizes.radiusMd),
-          ),
-        ),
-        child: loading
-            ? const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2, color: kPrimary),
-              )
-            : Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(icon, size: AppSizes.iconSm, color: kPrimary),
-                  const SizedBox(width: AppSizes.sm),
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.manrope(
-                        color: kPrimary,
-                        fontWeight: FontWeight.w700,
-                        fontSize: AppSizes.font13,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
       ),
     );
   }

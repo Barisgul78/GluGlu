@@ -7,6 +7,7 @@ import '../../../../../core/theme/app_colors.dart';
 import '../../../../../core/utils/snackbars.dart';
 import '../../../../../core/utils/string_utils.dart';
 import '../../../auth/data/services/auth_service.dart';
+import '../../data/profile_options.dart';
 import '../../data/services/profile_service.dart';
 import '../widgets/health_journey_card.dart';
 import '../widgets/profile_ui.dart';
@@ -56,8 +57,8 @@ class ProfileScreen extends StatelessWidget {
       backgroundColor: kBackground,
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(
-              horizontal: AppSizes.screenPaddingH),
+          padding:
+              const EdgeInsets.symmetric(horizontal: AppSizes.screenPaddingH),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -81,13 +82,18 @@ class ProfileScreen extends StatelessWidget {
                         (kullaniciAdi != null && kullaniciAdi.isNotEmpty)
                             ? '@$kullaniciAdi'
                             : email;
-                    final firstName = ad.isNotEmpty
-                        ? ad
-                        : displayName.split(' ').first;
+                    final firstName =
+                        ad.isNotEmpty ? ad : displayName.split(' ').first;
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _buildIdentity(context, displayName, subtitle),
+                        _buildIdentity(
+                          context,
+                          displayName,
+                          subtitle,
+                          avatarColor:
+                              avatarColorFor(data?['avatar_tema'] as String?),
+                        ),
                         const SizedBox(height: AppSizes.lg),
                         HealthJourneyCard(firstName: firstName),
                       ],
@@ -160,14 +166,19 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildIdentity(BuildContext context, String displayName, String sub) {
+  Widget _buildIdentity(
+    BuildContext context,
+    String displayName,
+    String sub, {
+    Color avatarColor = kPrimary,
+  }) {
     return Row(
       children: [
         Container(
           width: 80,
           height: 80,
-          decoration: const BoxDecoration(
-            color: kPrimary,
+          decoration: BoxDecoration(
+            color: avatarColor,
             shape: BoxShape.circle,
           ),
           child: Center(
